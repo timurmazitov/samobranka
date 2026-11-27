@@ -13,6 +13,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { useTranslation } from 'react-i18next'
 import { LanguageProvider, AppLanguageGate } from '@/contexts/LanguageContext'
+import { ThemeProvider, ThemeGate } from '@/contexts/ThemeContext'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RecordingStateProvider } from '@/contexts/RecordingStateContext'
 import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
@@ -216,52 +217,61 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${sourceSans3.variable} font-sans antialiased`}>
-        <LanguageProvider>
-          <AppLanguageGate>
-            <RecordingStateProvider>
-              <TranscriptProvider>
-                <ConfigProvider>
-                  <OllamaDownloadProvider>
-                    <OnboardingProvider>
-                      <UpdateCheckProvider>
-                        <SidebarProvider>
-                          <TooltipProvider>
-                            <RecordingPostProcessingProvider>
-                              <ImportDialogProvider onOpen={handleOpenImportDialog}>
-                                {/* Download progress toast provider - listens for background downloads */}
-                                <DownloadProgressToastProvider />
+        {/* Applies the mirrored theme before first paint (no white flash with
+            a dark theme). Must stay synchronous and first in <body>; an
+            external file because the CSP forbids inline scripts. */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- intentionally render-blocking: it sets the theme class before first paint */}
+        <script src="/theme-init.js" />
+        <ThemeProvider>
+          <LanguageProvider>
+            <AppLanguageGate>
+              <ThemeGate>
+                <RecordingStateProvider>
+                  <TranscriptProvider>
+                    <ConfigProvider>
+                      <OllamaDownloadProvider>
+                        <OnboardingProvider>
+                          <UpdateCheckProvider>
+                            <SidebarProvider>
+                              <TooltipProvider>
+                                <RecordingPostProcessingProvider>
+                                  <ImportDialogProvider onOpen={handleOpenImportDialog}>
+                                    {/* Download progress toast provider - listens for background downloads */}
+                                    <DownloadProgressToastProvider />
+    
+                                    {/* Show onboarding or main app */}
+                                    {showOnboarding ? (
+                                      <OnboardingFlow onComplete={handleOnboardingComplete} />
+                                    ) : (
+                                      <div className="flex">
+                                        <Sidebar />
+                                        <NotesColumn />
+                                        <MainContent>{children}</MainContent>
+                                      </div>
+                                    )}
+                                    {/* Import audio overlay and dialog */}
+                                    <ImportDropOverlay visible={showDropOverlay} />
+                                    <ImportDialogSection
+                                      showImportDialog={showImportDialog}
+                                      handleImportDialogClose={handleImportDialogClose}
+                                      importFilePath={importFilePath}
+                                    />
+                                  </ImportDialogProvider>
+                                </RecordingPostProcessingProvider>
+                              </TooltipProvider>
+                            </SidebarProvider>
+                          </UpdateCheckProvider>
+                        </OnboardingProvider>
+                      </OllamaDownloadProvider>
+                    </ConfigProvider>
+                  </TranscriptProvider>
+                </RecordingStateProvider>
 
-                                {/* Show onboarding or main app */}
-                                {showOnboarding ? (
-                                  <OnboardingFlow onComplete={handleOnboardingComplete} />
-                                ) : (
-                                  <div className="flex">
-                                    <Sidebar />
-                                    <NotesColumn />
-                                    <MainContent>{children}</MainContent>
-                                  </div>
-                                )}
-                                {/* Import audio overlay and dialog */}
-                                <ImportDropOverlay visible={showDropOverlay} />
-                                <ImportDialogSection
-                                  showImportDialog={showImportDialog}
-                                  handleImportDialogClose={handleImportDialogClose}
-                                  importFilePath={importFilePath}
-                                />
-                              </ImportDialogProvider>
-                            </RecordingPostProcessingProvider>
-                          </TooltipProvider>
-                        </SidebarProvider>
-                      </UpdateCheckProvider>
-                    </OnboardingProvider>
-                  </OllamaDownloadProvider>
-                </ConfigProvider>
-              </TranscriptProvider>
-            </RecordingStateProvider>
-
-            <Toaster position="bottom-center" richColors closeButton />
-          </AppLanguageGate>
-        </LanguageProvider>
+                <Toaster position="bottom-center" richColors closeButton />
+              </ThemeGate>
+            </AppLanguageGate>
+          </LanguageProvider>
+        </ThemeProvider>
       </body>
     </html>
   )

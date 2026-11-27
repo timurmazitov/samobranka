@@ -39,6 +39,15 @@
     "title": "Application Language",
     "description": "Choose the language of the Samobranka interface"
   },
+  "theme": {
+    "title": "Theme",
+    "description": "Choose the appearance of the Samobranka interface",
+    "options": {
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
+    }
+  },
   "settings": {
     "title": "Settings",
     "tabs": {
