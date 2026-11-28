@@ -115,7 +115,7 @@ export const ComplianceNotification: React.FC<ComplianceNotificationProps> = ({
           <Button
             size="sm"
             onClick={handleAcknowledge}
-            className="text-xs px-2 py-0.5 h-6 bg-green-600 hover:bg-green-700 flex-1"
+            className="text-xs px-2 py-0.5 h-6 bg-green-600 hover:bg-green-700 text-white flex-1"
           >
             <CheckCircle className="h-2 w-2 mr-1" />
             {t('warnings.compliance.done')}

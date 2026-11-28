@@ -180,6 +180,21 @@
     scrollbar-color: #d1d5db transparent;
   }
 
+  /* Dark scrollbar pairs: neutral grays from the same family as the .dark
+   * token block (thumb ≈ neutral-600, hover ≈ neutral-500), so scrollbars
+   * stay visible but quiet on the dark background. */
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #525252;
+  }
+
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #737373;
+  }
+
+  .dark .custom-scrollbar {
+    scrollbar-color: #525252 transparent;
+  }
+
   /* BlockNote Editor - Override fixed dimensions for responsive layout */
   .bn-container {
     width: 100% !important;
