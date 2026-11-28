@@ -238,7 +238,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
                 <button
                   type="button"
                   aria-label={t('devices.microphoneAria')}
-                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
                 >
                   <CircleHelp aria-hidden="true" className="h-4 w-4" />
                 </button>
@@ -326,7 +326,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
                 <button
                   type="button"
                   aria-label={t('devices.systemAudioAria')}
-                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full"
+                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
                 >
                   <CircleHelp aria-hidden="true" className="h-4 w-4" />
                 </button>

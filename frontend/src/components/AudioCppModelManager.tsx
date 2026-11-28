@@ -344,8 +344,8 @@ export function AudioCppModelManager({
     return (
       <div className={`space-y-3 ${className}`} data-testid="audiocpp-model-manager-loading">
         <div className="animate-pulse space-y-3">
-          <div className="h-20 bg-gray-100 rounded-lg"></div>
-          <div className="h-20 bg-gray-100 rounded-lg"></div>
+          <div className="h-20 bg-muted rounded-lg"></div>
+          <div className="h-20 bg-muted rounded-lg"></div>
         </div>
       </div>
     );
@@ -353,9 +353,9 @@ export function AudioCppModelManager({
 
   if (error) {
     return (
-      <div className={`bg-red-50 border border-red-200 rounded-lg p-4 ${className}`}>
-        <p className="text-sm text-red-800">{t('models.audioCpp.failedToLoadModels')}</p>
-        <p className="text-xs text-red-600 mt-1">{error}</p>
+      <div className={`bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-4 ${className}`}>
+        <p className="text-sm text-red-800 dark:text-red-200">{t('models.audioCpp.failedToLoadModels')}</p>
+        <p className="text-xs text-red-600 dark:text-red-300 mt-1">{error}</p>
       </div>
     );
   }
@@ -364,14 +364,14 @@ export function AudioCppModelManager({
     <div className={`space-y-3 ${className}`} data-testid="audiocpp-model-manager">
       {runtimeError && (
         <div
-          className="rounded-lg border border-amber-200 bg-amber-50 p-3"
+          className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3"
           data-testid="audiocpp-runtime-warning"
           title={runtimeError}
         >
-          <p className="text-sm font-medium text-amber-900">
+          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
             {t('models.audioCpp.runtimeUnavailable')}
           </p>
-          <p className="mt-1 text-xs text-amber-700">
+          <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
             {t('models.audioCpp.runtimeUnavailableDescription')}
           </p>
         </div>
@@ -391,7 +391,7 @@ export function AudioCppModelManager({
       <button
         type="button"
         onClick={() => { void client?.openModelsFolder(); }}
-        className="text-xs text-gray-500 hover:text-gray-700 underline"
+        className="text-xs text-muted-foreground hover:text-foreground underline"
       >
         {t('models.audioCpp.openModelsFolder')}
       </button>
@@ -435,10 +435,10 @@ function AudioCppModelCard({
     <div
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={`relative rounded-lg border-2 bg-white transition-all ${
+      className={`relative rounded-lg border-2 bg-card transition-all ${
         available
-          ? 'border-green-200'
-          : 'border-gray-200'
+          ? 'border-green-200 dark:border-green-800'
+          : 'border-border'
       }`}
       data-testid={`audiocpp-model-${model.name}`}
       data-model-family={model.family}
@@ -448,25 +448,25 @@ function AudioCppModelCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <h3 className="font-semibold text-gray-900">{model.display_name}</h3>
-              <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-purple-100 text-purple-800">
+              <h3 className="font-semibold text-foreground">{model.display_name}</h3>
+              <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200">
                 {taskBadge}
               </span>
-              <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full font-medium">
+              <span className="text-xs bg-muted text-foreground px-2 py-0.5 rounded-full font-medium">
                 {model.quantization}
               </span>
-              <span className="text-xs text-gray-500">{formatModelSize(model.size_mb)}</span>
+              <span className="text-xs text-muted-foreground">{formatModelSize(model.size_mb)}</span>
             </div>
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               {modelDescription(model.family, model.description)}
             </p>
-            <p className="text-xs text-gray-400 mt-1">{model.family}</p>
+            <p className="text-xs text-muted-foreground mt-1">{model.family}</p>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             {available && !isCancelling && (
               <>
-                <div className="flex items-center gap-1.5 text-green-600">
+                <div className="flex items-center gap-1.5 text-green-600 dark:text-green-400">
                   <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                   <span className="text-xs font-medium">{t('models.common.ready')}</span>
                 </div>
@@ -474,7 +474,7 @@ function AudioCppModelCard({
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onDelete(); }}
-                      className="text-gray-400 hover:text-red-600 transition-colors p-1"
+                      className="text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors p-1"
                       title={t('models.common.deleteModelTitle')}
                       aria-label={t('models.common.deleteModelAria', { name: model.display_name })}
                     >
@@ -518,36 +518,36 @@ function AudioCppModelCard({
         </div>
 
         {(downloading || isCancelling) && (
-          <div className="mt-3 pt-3 border-t border-gray-200">
+          <div className="mt-3 pt-3 border-t border-border">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-blue-600">
+                <span className="text-sm font-medium text-blue-600 dark:text-blue-400">
                   {isCancelling ? t('models.common.cancelling') : t('models.common.downloading')}
                 </span>
                 {!isCancelling && (
-                  <span className="text-sm font-semibold text-blue-600">{Math.round(progress)}%</span>
+                  <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">{Math.round(progress)}%</span>
                 )}
               </div>
               {isCancelling ? (
-                <span className="text-xs text-gray-500 font-medium px-2 py-1">{t('models.common.cancellationRequested')}</span>
+                <span className="text-xs text-muted-foreground font-medium px-2 py-1">{t('models.common.cancellationRequested')}</span>
               ) : (
                 <button
                   type="button"
                   onClick={(event) => { event.stopPropagation(); onCancel(); }}
-                  className="text-xs text-gray-600 hover:text-red-600 font-medium transition-colors px-2 py-1 rounded hover:bg-red-50"
+                  className="text-xs text-muted-foreground hover:text-red-600 dark:hover:text-red-400 font-medium transition-colors px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-950"
                   title={t('models.common.cancelDownloadTitle')}
                 >
                   {t('common.cancel')}
                 </button>
               )}
             </div>
-            <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {formatModelSize(model.size_mb * progress / 100)} / {formatModelSize(model.size_mb)}
             </p>
           </div>
