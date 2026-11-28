@@ -86,7 +86,7 @@ const NotesColumn: React.FC = () => {
 
   return (
     <aside
-      className={`fixed top-0 h-screen z-30 bg-white border-r shadow-sm flex flex-col${isNotesColumnResizing ? '' : ' transition-all duration-300'}`}
+      className={`fixed top-0 h-screen z-30 bg-card border-r shadow-sm flex flex-col${isNotesColumnResizing ? '' : ' transition-all duration-300'}`}
       style={{ left: sidebarWidthPx(isCollapsed), width: notesColumnWidth }}
     >
       {/* Header spacing mirroring the sidebar, so the search row clears the
@@ -98,7 +98,7 @@ const NotesColumn: React.FC = () => {
         aria-orientation="vertical"
         aria-label={t('notesColumn.resizeNotesColumn')}
         onMouseDown={handleResizeStart}
-        className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize transition-colors hover:bg-gray-300 active:bg-gray-400"
+        className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize transition-colors hover:bg-gray-300 active:bg-gray-400 dark:hover:bg-gray-600 dark:active:bg-gray-500"
       />
     </aside>
   );
