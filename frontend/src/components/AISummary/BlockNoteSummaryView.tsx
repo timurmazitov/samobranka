@@ -10,6 +10,7 @@ import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/shadcn';
 import { useTranslation } from 'react-i18next';
 import { blocknoteDictionary } from '@/lib/blocknote-i18n';
+import { useTheme } from '@/contexts/ThemeContext';
 import { blocksToMarkdownSafely } from '@/lib/blocknote-markdown';
 import {
   buildBlockNoteSummaryBlocks,
@@ -100,6 +101,9 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
 
   // Create BlockNote editor for markdown parsing
   const { i18n } = useTranslation();
+  // The markdown surface's BlockNoteView follows the app's resolved theme
+  // (spec решение 11); the blocknote surface gets it inside the child Editor.
+  const { resolvedTheme } = useTheme();
   // One extension instance per editor creation (language switch recreates).
   const highlightExtensionRef = useRef<FindHighlightExtension | null>(null);
   const highlightLanguageRef = useRef<string | undefined>(undefined);
@@ -432,7 +436,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
                 handleEditorChange(editor.document);
               }
             }}
-            theme="light"
+            theme={resolvedTheme}
           />
         </div>
       </div>

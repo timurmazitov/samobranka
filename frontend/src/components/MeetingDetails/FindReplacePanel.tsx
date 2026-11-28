@@ -146,15 +146,15 @@ export function FindReplacePanel({
                 className={`pr-4${isNotesColumnResizing ? '' : ' transition-[margin] duration-300'}`}
                 style={{ marginRight: contentOffset(sidebarCollapsed, notesColumnWidth) }}
             >
-                <div className="w-72 rounded-lg border border-gray-200 bg-white p-3 shadow-lg">
+                <div className="w-72 rounded-lg border border-border bg-popover p-3 shadow-lg">
                     <div className="mb-2 flex items-center justify-between">
-                        <span className="text-sm font-medium text-gray-700">
+                        <span className="text-sm font-medium text-gray-700 dark:text-foreground">
                             {t('findReplace.title')}
                         </span>
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-foreground"
                             title={t('common.close')}
                             aria-label={t('common.close')}
                         >
@@ -215,7 +215,7 @@ export function FindReplacePanel({
                         <span
                             className={cn(
                                 'min-w-[3.5rem] text-center text-sm tabular-nums',
-                                noMatches ? 'text-red-600' : 'text-gray-500',
+                                noMatches ? 'text-red-600 dark:text-red-500' : 'text-muted-foreground',
                             )}
                         >
                             {current} / {total}
@@ -249,21 +249,21 @@ export function FindReplacePanel({
                     </div>
 
                     <div className="mt-2 flex items-center gap-4">
-                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
                             <input
                                 type="checkbox"
                                 checked={caseSensitive}
                                 onChange={(event) => onCaseSensitiveChange(event.target.checked)}
-                                className="h-3.5 w-3.5 rounded border-gray-300"
+                                className="h-3.5 w-3.5 rounded border-input"
                             />
                             {t('findReplace.caseSensitive')}
                         </label>
-                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600">
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
                             <input
                                 type="checkbox"
                                 checked={wholeWord}
                                 onChange={(event) => onWholeWordChange(event.target.checked)}
-                                className="h-3.5 w-3.5 rounded border-gray-300"
+                                className="h-3.5 w-3.5 rounded border-input"
                             />
                             {t('findReplace.wholeWord')}
                         </label>

@@ -6,8 +6,9 @@ import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
 import NotesColumn from '@/components/NotesColumn'
 import MainContent from '@/components/MainContent'
-import { Toaster, toast } from 'sonner'
+import { toast } from 'sonner'
 import "sonner/dist/styles.css"
+import { ThemedToaster } from '@/components/ThemedToaster'
 import { useState, useEffect, useCallback } from 'react'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
@@ -267,7 +268,7 @@ export default function RootLayout({
                   </TranscriptProvider>
                 </RecordingStateProvider>
 
-                <Toaster position="bottom-center" richColors closeButton />
+                <ThemedToaster />
               </ThemeGate>
             </AppLanguageGate>
           </LanguageProvider>
