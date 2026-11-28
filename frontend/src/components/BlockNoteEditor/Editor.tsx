@@ -6,6 +6,7 @@ import { useCreateBlockNote } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
 import { useTranslation } from 'react-i18next';
 import { blocknoteDictionary } from '@/lib/blocknote-i18n';
+import { useTheme } from '@/contexts/ThemeContext';
 import { FindHighlightExtension } from './FindHighlightExtension';
 import "@blocknote/shadcn/style.css";
 import "@blocknote/core/fonts/inter.css";
@@ -30,6 +31,9 @@ export default function Editor({ initialContent, onChange, editable = true, onEd
   });
 
   const { i18n } = useTranslation();
+  // The editor's own light/dark styling follows the app's resolved theme
+  // (spec решение 11): `system` never reaches BlockNote, only light/dark.
+  const { resolvedTheme } = useTheme();
   // Keep the latest document so a language switch (which recreates the editor
   // below, because BlockNote 0.36 fixes its dictionary at creation time)
   // re-seeds with the user's current content instead of the initial one.
@@ -87,5 +91,5 @@ export default function Editor({ initialContent, onChange, editable = true, onEd
     };
   }, [editor, onChange]);
 
-  return <BlockNoteView editor={editor} editable={editable} theme="light" />;
+  return <BlockNoteView editor={editor} editable={editable} theme={resolvedTheme} />;
 }

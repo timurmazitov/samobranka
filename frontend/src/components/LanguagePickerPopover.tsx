@@ -92,11 +92,11 @@ export function LanguagePickerPopover({
   return (
     <div
       ref={containerRef}
-      className="w-72 rounded-lg bg-white border border-gray-200 shadow-lg overflow-hidden"
+      className="w-72 rounded-lg bg-popover border border-border shadow-lg overflow-hidden"
       role="dialog"
       aria-label={t('languagePicker.pickSummary')}
     >
-      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-gray-100">
+      <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border">
         <span className="text-gray-400 text-sm">🔍</span>
         <input
           ref={inputRef}
@@ -104,7 +104,7 @@ export function LanguagePickerPopover({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('languagePicker.search')}
-          className="flex-1 text-sm text-gray-900 bg-transparent border-none outline-none placeholder-gray-400"
+          className="flex-1 text-sm text-foreground bg-transparent border-none outline-none placeholder-gray-400"
         />
       </div>
 
@@ -120,18 +120,18 @@ export function LanguagePickerPopover({
                 type="button"
                 aria-pressed={value === opt.code}
                 onClick={() => onChange(opt.code)}
-                className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-gray-50 text-left ${
-                  value === opt.code ? "text-blue-600 font-medium" : "text-gray-800"
+                className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-accent text-left ${
+                  value === opt.code ? "text-blue-600 dark:text-blue-400 font-medium" : "text-foreground"
                 }`}
               >
                 <span>
                   {labelOf(opt)}{" "}
                   <span className="text-xs text-gray-400">({opt.code})</span>
                 </span>
-                {value === opt.code && <span className="text-blue-600" aria-hidden="true">✓</span>}
+                {value === opt.code && <span className="text-blue-600 dark:text-blue-400" aria-hidden="true">✓</span>}
               </button>
             ))}
-            <div className="my-1 h-px bg-gray-100" />
+            <div className="my-1 h-px bg-border" />
           </>
         )}
 
@@ -140,8 +140,8 @@ export function LanguagePickerPopover({
             type="button"
             aria-pressed={value === null}
             onClick={() => onChange(null)}
-            className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-gray-50 text-left ${
-              value === null ? "text-blue-600 font-medium" : "text-gray-800"
+            className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-accent text-left ${
+              value === null ? "text-blue-600 dark:text-blue-400 font-medium" : "text-foreground"
             }`}
           >
             <span className="flex flex-col">
@@ -150,7 +150,7 @@ export function LanguagePickerPopover({
                 <span className="text-xs font-normal text-gray-400">{autoSubtitle}</span>
               )}
             </span>
-            {value === null && <span className="text-blue-600" aria-hidden="true">✓</span>}
+            {value === null && <span className="text-blue-600 dark:text-blue-400" aria-hidden="true">✓</span>}
           </button>
         )}
 
@@ -166,15 +166,15 @@ export function LanguagePickerPopover({
             type="button"
             aria-pressed={value === opt.code}
             onClick={() => onChange(opt.code)}
-            className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-gray-50 text-left ${
-              value === opt.code ? "text-blue-600 font-medium" : "text-gray-800"
+            className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-accent text-left ${
+              value === opt.code ? "text-blue-600 dark:text-blue-400 font-medium" : "text-foreground"
             }`}
           >
             <span>
               {opt.label}{" "}
               <span className="text-xs text-gray-400">({opt.code})</span>
             </span>
-            {value === opt.code && <span className="text-blue-600" aria-hidden="true">✓</span>}
+            {value === opt.code && <span className="text-blue-600 dark:text-blue-400" aria-hidden="true">✓</span>}
           </button>
         ))}
 

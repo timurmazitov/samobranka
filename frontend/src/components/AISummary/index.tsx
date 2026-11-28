@@ -631,25 +631,25 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
   };
 
   const renderErrorState = () => (
-    <div className="w-full p-4 bg-red-50 border border-red-200 rounded-lg">
+    <div className="w-full p-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 rounded-lg">
       <div className="flex items-center mb-2">
         <ExclamationTriangleIcon className="h-5 w-5 text-red-500 mr-2" />
-        <h3 className="text-red-700 font-medium">{t('summary.ai.errorTitle')}</h3>
+        <h3 className="text-red-700 dark:text-red-400 font-medium">{t('summary.ai.errorTitle')}</h3>
       </div>
-      <p className="text-red-600 text-sm">{error}</p>
+      <p className="text-red-600 dark:text-red-400 text-sm">{error}</p>
       <p className="text-red-500 text-xs mt-2">{t('summary.ai.errorHint')}</p>
     </div>
   );
 
   const renderLoadingState = () => (
-    <div className="w-full p-4 bg-blue-50 border border-blue-200 rounded-lg">
+    <div className="w-full p-4 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-900 rounded-lg">
       <div className="flex items-center space-x-3">
         <div className="animate-spin rounded-full h-5 w-5 border-2 border-blue-500 border-t-transparent"></div>
         <div>
-          <h3 className="text-blue-700 font-medium">
+          <h3 className="text-blue-700 dark:text-blue-400 font-medium">
             {status === 'processing' ? t('summary.ai.processingTranscript') : t('summary.ai.generatingSummary')}
           </h3>
-          <p className="text-blue-600 text-sm">
+          <p className="text-blue-600 dark:text-blue-400 text-sm">
             {status === 'processing'
               ? t('summary.ai.analyzingTranscript')
               : t('summary.ai.creatingSummary')}
@@ -673,9 +673,9 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
 
   if (!hasContent && status === 'completed') {
     return (
-      <div className="w-full p-4 bg-gray-50 border border-gray-200 rounded-lg text-center">
-        <p className="text-gray-600">{t('summary.ai.noContent')}</p>
-        <p className="text-gray-500 text-sm mt-1">{t('summary.ai.tryGenerating')}</p>
+      <div className="w-full p-4 bg-muted border border-border rounded-lg text-center">
+        <p className="text-muted-foreground">{t('summary.ai.noContent')}</p>
+        <p className="text-muted-foreground text-sm mt-1">{t('summary.ai.tryGenerating')}</p>
       </div>
     );
   }
@@ -697,23 +697,23 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
       {/* Context Menu */}
       {contextMenu.visible && selectedBlocks.length > 0 && (
         <div
-          className="fixed z-50 bg-white shadow-lg rounded-lg py-1 min-w-[160px] border border-gray-200
+          className="fixed z-50 bg-popover shadow-lg rounded-lg py-1 min-w-[160px] border border-border
                      animate-in fade-in zoom-in-95 duration-150"
-          style={{ 
-            left: contextMenu.x, 
+          style={{
+            left: contextMenu.x,
             top: contextMenu.y
           }}
           onClick={e => e.stopPropagation()}
         >
           <button
-            className="w-full px-4 py-2 text-left hover:bg-gray-100 flex items-center space-x-2"
+            className="w-full px-4 py-2 text-left hover:bg-accent flex items-center space-x-2"
             onClick={handleCopyBlocks}
           >
-            <span className="text-gray-600">📋</span>
+            <span className="text-muted-foreground">📋</span>
             <span>{t('summary.ai.copyBlocks', { count: selectedBlocks.length })}</span>
           </button>
           <button
-            className="w-full px-4 py-2 text-left hover:bg-gray-100 text-red-600 flex items-center space-x-2"
+            className="w-full px-4 py-2 text-left hover:bg-accent text-red-600 dark:text-red-400 flex items-center space-x-2"
             onClick={handleDeleteBlocks}
           >
             <span>🗑️</span>
