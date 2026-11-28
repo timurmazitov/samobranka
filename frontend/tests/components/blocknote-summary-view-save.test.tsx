@@ -14,6 +14,20 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 const originalDynamic = { ...await import('next/dynamic') };
 const originalBlockNoteReact = { ...await import('@blocknote/react') };
 const originalBlockNoteShadcn = { ...await import('@blocknote/shadcn') };
+const originalThemeContext = { ...await import('../../src/contexts/ThemeContext') };
+
+// The view reads the resolved app theme for its BlockNote surfaces (dark
+// theme, ticket 06); these tests exercise the save path, so the theme seam
+// is stubbed at a fixed light theme.
+mock.module('../../src/contexts/ThemeContext', () => ({
+  ...originalThemeContext,
+  useTheme: () => ({
+    theme: 'light',
+    resolvedTheme: 'light',
+    ready: true,
+    setTheme: async () => {},
+  }),
+}));
 
 // The child Editor (a next/dynamic import in the view) captures its props so
 // the tests can fire onChange like the real BlockNote editor does.
@@ -46,6 +60,7 @@ afterAll(() => {
   mock.module('next/dynamic', () => originalDynamic);
   mock.module('@blocknote/react', () => originalBlockNoteReact);
   mock.module('@blocknote/shadcn', () => originalBlockNoteShadcn);
+  mock.module('../../src/contexts/ThemeContext', () => originalThemeContext);
 });
 
 await import('../../src/i18n');
