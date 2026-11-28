@@ -1248,7 +1248,7 @@ export function ModelSettingsModal({
                       variant="default"
                       size="sm"
                       onClick={openOllamaDownload}
-                      className="w-full bg-blue-600 hover:bg-blue-700"
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white"
                     >
                       <ExternalLink className="mr-2 h-4 w-4" />
                       {t('settingsSummary.model.downloadOllama')}

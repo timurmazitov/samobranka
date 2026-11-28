@@ -508,7 +508,7 @@ export function ImportAudioDialog({
               </Button>
               <Button
                 onClick={handleStartImport}
-                className="bg-blue-600 hover:bg-blue-700"
+                className="bg-blue-600 hover:bg-blue-700 text-white"
                 disabled={!fileInfo}
               >
                 <Upload className="h-4 w-4 mr-2" />
@@ -530,7 +530,7 @@ export function ImportAudioDialog({
             </Button>
           )}
           {status === 'complete' && (
-            <Button onClick={goToImportedMeeting} className="bg-blue-600 hover:bg-blue-700">
+            <Button onClick={goToImportedMeeting} className="bg-blue-600 hover:bg-blue-700 text-white">
               <CheckCircle2 className="h-4 w-4 mr-2" />
               {t('importAudio.actions.done')}
             </Button>
