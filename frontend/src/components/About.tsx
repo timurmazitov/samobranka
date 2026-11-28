@@ -62,9 +62,9 @@ export function About() {
                         className="mx-auto"
                     />
                 </div>
-                {/* <h1 className="text-xl font-bold text-gray-900">Samobranka</h1> */}
-                {currentVersion && <span className="text-sm text-gray-500"> v{currentVersion}</span>}
-                <p className="text-medium text-gray-600 mt-1">
+                {/* <h1 className="text-xl font-bold text-foreground">Samobranka</h1> */}
+                {currentVersion && <span className="text-sm text-muted-foreground"> v{currentVersion}</span>}
+                <p className="text-medium text-muted-foreground mt-1">
                     {t('misc.about.tagline')}
                 </p>
                 <div className="mt-3">
@@ -88,7 +88,7 @@ export function About() {
                         )}
                     </Button>
                     {updateInfo?.available && (
-                        <div className="mt-2 text-xs text-blue-600">
+                        <div className="mt-2 text-xs text-blue-600 dark:text-blue-400">
                             {t('updates.availableShort', { version: updateInfo.version })}
                         </div>
                     )}
@@ -97,7 +97,7 @@ export function About() {
                     <button
                         type="button"
                         onClick={handleOpenGitHub}
-                        className="inline-flex items-center gap-1 text-xs text-gray-600 hover:underline"
+                        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:underline"
                     >
                         GitHub · timurmazitov/samobranka
                         <ArrowUpRight aria-hidden="true" className="h-3 w-3" />
