@@ -64,12 +64,12 @@ export function SummarySystemPromptSettings() {
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+    <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
       <div className="flex items-center gap-2 mb-2">
-        <ScrollText size={18} className="text-gray-500" />
-        <h3 className="text-lg font-semibold text-gray-900">{t('settingsSummary.systemPrompt.title')}</h3>
+        <ScrollText size={18} className="text-muted-foreground" />
+        <h3 className="text-lg font-semibold text-foreground">{t('settingsSummary.systemPrompt.title')}</h3>
       </div>
-      <p className="text-sm text-gray-600 mb-4">
+      <p className="text-sm text-muted-foreground mb-4">
         {t('settingsSummary.systemPrompt.description')}
       </p>
 
@@ -81,7 +81,7 @@ export function SummarySystemPromptSettings() {
         className="min-h-[220px] font-mono text-xs"
       />
 
-      <p className="text-xs text-gray-400 mt-2">{t('settingsSummary.systemPrompt.placeholderHint')}</p>
+      <p className="text-xs text-muted-foreground mt-2">{t('settingsSummary.systemPrompt.placeholderHint')}</p>
 
       <div className="flex items-center justify-end gap-2 mt-4">
         <Button
