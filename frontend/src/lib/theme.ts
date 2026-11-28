@@ -77,6 +77,28 @@ export async function saveTheme(theme: AppTheme): Promise<void> {
 }
 
 /**
+ * Applies the theme mode to the native window chrome (title bar, frame) —
+ * dark-theme ticket 02. `'light'`/`'dark'` pin the chrome; `'system'` passes
+ * `null` so the OS drives it directly, live OS changes included, with no
+ * further frontend calls. The Rust twin (`src-tauri/src/theme.rs`) covers
+ * startup; this helper covers runtime switches.
+ *
+ * The Tauri import is dynamic and guarded on the injected internals (same
+ * pattern as `app-window-title.ts`) so the statically exported browser build
+ * never touches Tauri APIs. A failure is logged, never thrown: the interface
+ * theme is already applied and a chrome mismatch must not break the switch.
+ */
+export async function applyNativeTheme(theme: AppTheme): Promise<void> {
+  if (typeof window === 'undefined' || !window.__TAURI_INTERNALS__) return;
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    await getCurrentWindow().setTheme(theme === 'system' ? null : theme);
+  } catch (error) {
+    console.error('Failed to set native window theme:', error);
+  }
+}
+
+/**
  * The mirrored theme, read synchronously so the provider's first client
  * render matches what `public/theme-init.js` already applied. `null` when
  * the mirror is missing, unreadable or not a valid mode.

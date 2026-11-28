@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test';
 
 import {
+  applyNativeTheme,
   isAppTheme,
   normalizeTheme,
   readThemeMirror,
@@ -8,6 +9,19 @@ import {
   writeThemeMirror,
   THEME_MIRROR_KEY,
 } from '../../src/lib/theme';
+
+// The native-chrome bridge calls `@tauri-apps/api/window` (a system boundary)
+// dynamically; mock it here and restore in `afterAll` — bun's `mock.module`
+// leaks across files in one process (same discipline as
+// `language-emit.test.tsx`).
+const originalWindowApi = { ...await import('@tauri-apps/api/window') };
+const setNativeTheme = mock(async (_theme: 'light' | 'dark' | null) => {});
+mock.module('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ setTheme: setNativeTheme }),
+}));
+afterAll(() => {
+  mock.module('@tauri-apps/api/window', () => originalWindowApi);
+});
 
 /**
  * The pure half of the theme seam (spec «Решения по тестированию»: чистые
@@ -102,5 +116,57 @@ describe('the localStorage mirror', () => {
     expect(readThemeMirror()).toBeNull();
     expect(() => writeThemeMirror('dark')).not.toThrow();
     expect(store.size).toBe(0);
+  });
+});
+
+describe('applyNativeTheme', () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).window;
+    setNativeTheme.mockClear();
+  });
+
+  test('under Tauri the mode maps onto the native window theme', async () => {
+    (globalThis as Record<string, unknown>).window = { __TAURI_INTERNALS__: {} };
+
+    await applyNativeTheme('dark');
+    await applyNativeTheme('light');
+    // `system` passes null so the OS drives the chrome directly (spec
+    // решение 6) — live OS changes then need no frontend call at all.
+    await applyNativeTheme('system');
+
+    expect(setNativeTheme.mock.calls).toEqual([['dark'], ['light'], [null]]);
+  });
+
+  test('outside Tauri the window API stays untouched', async () => {
+    // A browser window without the injected Tauri internals…
+    (globalThis as Record<string, unknown>).window = {};
+    await applyNativeTheme('dark');
+    // …and the static prerender with no window at all: neither may import
+    // the Tauri API, and neither may throw.
+    delete (globalThis as Record<string, unknown>).window;
+    await applyNativeTheme('dark');
+
+    expect(setNativeTheme).not.toHaveBeenCalled();
+  });
+
+  test('a failing window API is logged, never thrown', async () => {
+    // The interface theme is already applied when the chrome call happens; a
+    // broken native call must not break the switch (same trade as the window
+    // title helper).
+    (globalThis as Record<string, unknown>).window = { __TAURI_INTERNALS__: {} };
+    setNativeTheme.mockRejectedValueOnce(new Error('window API unavailable'));
+    const originalError = console.error;
+    const errors: unknown[] = [];
+    console.error = (...args: unknown[]) => {
+      errors.push(args);
+    };
+
+    try {
+      await applyNativeTheme('dark'); // must resolve anyway
+    } finally {
+      console.error = originalError;
+    }
+
+    expect(errors.length).toBe(1);
   });
 });

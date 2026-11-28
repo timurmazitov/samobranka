@@ -17,8 +17,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
  */
 
 const originalTheme = { ...await import('../../src/lib/theme') };
+const originalWindowApi = { ...await import('@tauri-apps/api/window') };
 afterAll(() => {
   mock.module('../../src/lib/theme', () => originalTheme);
+  mock.module('@tauri-apps/api/window', () => originalWindowApi);
   delete (globalThis as Record<string, unknown>).window;
   delete (globalThis as Record<string, unknown>).document;
 });
@@ -94,6 +96,24 @@ mock.module('../../src/lib/theme', () => ({
   },
 }));
 
+// --- The mocked native window boundary (ticket 02) ---------------------------
+
+/**
+ * The provider's `applyNativeTheme` (passed through unmocked above) reaches
+ * `@tauri-apps/api/window` only when `__TAURI_INTERNALS__` flags the window
+ * stub as running under Tauri; the spy pins the mode -> chrome mapping.
+ */
+const setNativeTheme = mock(async (_theme: 'light' | 'dark' | null) => {});
+mock.module('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ setTheme: setNativeTheme }),
+}));
+
+/** Flags the window stub as running under Tauri for one test. */
+function markTauri() {
+  ((globalThis as Record<string, unknown>).window as Record<string, unknown>)
+    .__TAURI_INTERNALS__ = {};
+}
+
 const { ThemeProvider, useTheme } = await import('../../src/contexts/ThemeContext');
 
 type ThemeApi = ReturnType<typeof useTheme>;
@@ -134,6 +154,9 @@ afterEach(async () => {
   classes.clear();
   mirror.clear();
   for (const key of Object.keys(style)) delete style[key];
+  delete ((globalThis as Record<string, unknown>).window as Record<string, unknown>)
+    .__TAURI_INTERNALS__;
+  setNativeTheme.mockClear();
 });
 
 // --- Mode resolution and application ----------------------------------------
@@ -324,4 +347,68 @@ test('a missing store value reconciles the mirror back to system', async () => {
   expect(themeRef!.resolvedTheme).toBe('light');
   expect(classes.has('dark')).toBe(false);
   expect(mirror.get('theme')).toBe('system');
+});
+
+// --- Native window chrome (ticket 02) ----------------------------------------
+
+test('under Tauri a theme switch also updates the native window theme', async () => {
+  storedTheme = 'light';
+  markTauri();
+  await renderProvider();
+  // Reconciliation echoes the stored mode to the chrome first.
+  expect(setNativeTheme.mock.calls).toEqual([['light']]);
+
+  await act(async () => {
+    await themeRef!.setTheme('dark');
+  });
+  expect(setNativeTheme).toHaveBeenLastCalledWith('dark');
+
+  // `system` passes null so the OS drives the chrome directly (spec
+  // решение 6) — live OS changes then need no frontend call at all.
+  await act(async () => {
+    await themeRef!.setTheme('system');
+  });
+  expect(setNativeTheme).toHaveBeenLastCalledWith(null);
+  expect(setNativeTheme.mock.calls).toEqual([['light'], ['dark'], [null]]);
+});
+
+test('reconciliation applies the stored theme to the native chrome', async () => {
+  mirror.set('theme', 'light'); // what the blocking script applied pre-paint
+  storedTheme = 'dark';
+  markTauri();
+  await renderProvider();
+
+  // Only the reconciled (authoritative) value reaches the chrome: the mirror
+  // bridges the first webview paint, but the native side already applied the
+  // store value at startup (Rust `apply_startup_theme`), so echoing the
+  // mirror would be a flicker, not information.
+  expect(setNativeTheme.mock.calls).toEqual([['dark']]);
+});
+
+test('in system mode a live OS change does not re-call the native API', async () => {
+  storedTheme = 'system';
+  systemDark = false;
+  markTauri();
+  await renderProvider();
+  expect(setNativeTheme.mock.calls).toEqual([[null]]); // reconcile: system -> null
+
+  await act(async () => {
+    emitSystemThemeChange(true);
+  });
+
+  // The chrome already follows the OS (null); only the webview re-resolved.
+  expect(themeRef!.resolvedTheme).toBe('dark');
+  expect(classes.has('dark')).toBe(true);
+  expect(setNativeTheme.mock.calls).toEqual([[null]]);
+});
+
+test('outside Tauri the native window theme is never touched', async () => {
+  storedTheme = 'dark';
+  await renderProvider(); // reconcile runs without __TAURI_INTERNALS__
+  await act(async () => {
+    await themeRef!.setTheme('light');
+  });
+
+  expect(themeRef!.theme).toBe('light'); // the switch itself still happened
+  expect(setNativeTheme).not.toHaveBeenCalled();
 });
