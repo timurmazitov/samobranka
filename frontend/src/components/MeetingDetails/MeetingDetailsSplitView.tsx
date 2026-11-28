@@ -46,7 +46,7 @@ export function MeetingDetailsSplitView({
             them. `@container`: the button rows carry @[…rem] label rules that
             used to resolve against the panel root, which is no longer their
             ancestor once they render here. */}
-        <div className="@container flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 bg-white px-2">
+        <div className="@container flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-2">
           <TabsList className="relative h-auto shrink-0 rounded-none border-0 bg-transparent p-0">
             {TABS.map((tab) => {
               const Icon = tab.icon;
@@ -54,7 +54,7 @@ export function MeetingDetailsSplitView({
                 <TabsTrigger
                   key={tab.value}
                   value={tab.value}
-                  className="relative z-10 flex items-center gap-2 rounded-none border-0 bg-transparent px-6 py-4 text-gray-600 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none hover:text-gray-900"
+                  className="relative z-10 flex items-center gap-2 rounded-none border-0 bg-transparent px-6 py-4 text-muted-foreground data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none hover:text-foreground dark:data-[state=active]:text-blue-400"
                 >
                   <Icon className="h-4 w-4" />
                   {t(tab.labelKey)}
