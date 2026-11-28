@@ -194,12 +194,12 @@ export function TranscriptRecovery({
                         {t('recovery.transcriptCount', { count: selectedMeeting.transcriptCount })}
                       </span>
                       {selectedMeeting.folderPath ? (
-                        <span className="flex items-center gap-1 text-green-600">
+                        <span className="flex items-center gap-1 text-green-600 dark:text-green-400">
                           <CheckCircle2 className="w-4 h-4" />
                           {t('recovery.audioAvailable')}
                         </span>
                       ) : (
-                        <span className="flex items-center gap-1 text-yellow-600">
+                        <span className="flex items-center gap-1 text-yellow-600 dark:text-yellow-500">
                           <AlertCircle className="w-4 h-4" />
                           {t('recovery.noAudio')}
                         </span>
