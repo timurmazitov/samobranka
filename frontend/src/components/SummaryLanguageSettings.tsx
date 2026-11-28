@@ -18,12 +18,12 @@ export function SummaryLanguageSettings() {
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm relative">
+    <div className="bg-card rounded-lg border border-border p-6 shadow-sm relative">
       <div className="flex items-center gap-2 mb-2">
-        <Globe size={18} className="text-gray-500" />
-        <h3 className="text-lg font-semibold text-gray-900">{t('settingsSummary.language.title')}</h3>
+        <Globe size={18} className="text-muted-foreground" />
+        <h3 className="text-lg font-semibold text-foreground">{t('settingsSummary.language.title')}</h3>
       </div>
-      <p className="text-sm text-gray-600 mb-4">
+      <p className="text-sm text-muted-foreground mb-4">
         {t('settingsSummary.language.description')}
       </p>
 
@@ -35,8 +35,8 @@ export function SummaryLanguageSettings() {
               key={code}
               className={`inline-flex items-center rounded-full border text-sm overflow-hidden ${
                 isPinned
-                  ? 'bg-blue-50 border-blue-200 text-blue-800'
-                  : 'bg-gray-100 border-gray-200 text-gray-800'
+                  ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-200'
+                  : 'bg-muted border-border text-foreground'
               }`}
             >
               <button
@@ -48,12 +48,12 @@ export function SummaryLanguageSettings() {
                 title={isPinned ? t('settingsSummary.language.clickToUnset') : t('settingsSummary.language.clickToSet')}
                 onClick={() => togglePin(code)}
                 className={`flex items-center gap-1.5 pl-3 pr-2 py-1 hover:brightness-95 active:brightness-90 ${
-                  isPinned ? 'text-blue-800' : 'text-gray-800'
+                  isPinned ? 'text-blue-800 dark:text-blue-200' : 'text-foreground'
                 }`}
               >
                 <Pin
                   size={14}
-                  className={isPinned ? 'text-blue-600' : 'text-gray-400'}
+                  className={isPinned ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}
                   fill={isPinned ? 'currentColor' : 'none'}
                 />
                 {labelForCode(code)}
@@ -62,7 +62,7 @@ export function SummaryLanguageSettings() {
                 type="button"
                 aria-label={t('settingsSummary.language.removeAria', { language: labelForCode(code) })}
                 onClick={() => removeRecent(code)}
-                className={`pr-2.5 pl-0.5 py-1 leading-none ${isPinned ? 'text-blue-400 hover:text-blue-700' : 'text-gray-400 hover:text-gray-700'}`}
+                className={`pr-2.5 pl-0.5 py-1 leading-none ${isPinned ? 'text-blue-400 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-200' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 ×
               </button>
@@ -75,7 +75,7 @@ export function SummaryLanguageSettings() {
             <button
               type="button"
               disabled={recents.length >= 5}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-gray-300 px-3 py-1 text-sm text-gray-600 hover:border-gray-400 hover:text-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-input px-3 py-1 text-sm text-muted-foreground hover:border-gray-400 dark:hover:border-gray-500 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t('settingsSummary.language.add')}
             </button>
@@ -94,7 +94,7 @@ export function SummaryLanguageSettings() {
         </Popover>
       </div>
 
-      <p className="text-xs text-gray-400 mt-3">
+      <p className="text-xs text-muted-foreground mt-3">
         {pinned
           ? t('settingsSummary.language.pinnedHint', { language: labelForCode(pinned) })
           : t('settingsSummary.language.defaultHint')}

@@ -88,7 +88,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
             <div>
                 <div className="space-y-4 pb-6">
                     <div className="mb-3">
-                        <Label className="block text-sm font-medium text-gray-700 mb-1">
+                        <Label className="block text-sm font-medium text-foreground mb-1">
                             {t('settingsTranscription.transcribeBackendLabel')}
                         </Label>
                         <Select
@@ -122,11 +122,11 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                      * engine produced the text. No selection is passed: a
                      * diarization model cannot transcribe.
                      */}
-                    <div className="mt-6 border-t border-gray-200 pt-4">
-                        <Label className="block text-sm font-medium text-gray-700">
+                    <div className="mt-6 border-t border-border pt-4">
+                        <Label className="block text-sm font-medium text-foreground">
                             {t('settingsTranscription.diarization.title')}
                         </Label>
-                        <p className="mt-1 text-xs text-gray-500">
+                        <p className="mt-1 text-xs text-muted-foreground">
                             {t('settingsTranscription.diarization.description')}
                         </p>
                         <div className="mt-3">

@@ -21,13 +21,13 @@ export function AppLanguageSelector() {
   const { language, setLanguage } = useAppLanguage();
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+    <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
       <div className="flex items-center justify-between gap-6">
         <div>
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">
+          <h3 className="text-lg font-semibold text-foreground mb-2">
             {t('appLanguage.title')}
           </h3>
-          <p className="text-sm text-gray-600">{t('appLanguage.description')}</p>
+          <p className="text-sm text-muted-foreground">{t('appLanguage.description')}</p>
         </div>
         <Select
           value={language}

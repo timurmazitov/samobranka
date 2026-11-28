@@ -358,8 +358,8 @@ export function TranscribeCppModelManager({
     return (
       <div className={`space-y-3 ${className}`} data-testid="transcribecpp-model-manager-loading">
         <div className="animate-pulse space-y-3">
-          <div className="h-20 bg-gray-100 rounded-lg"></div>
-          <div className="h-20 bg-gray-100 rounded-lg"></div>
+          <div className="h-20 bg-muted rounded-lg"></div>
+          <div className="h-20 bg-muted rounded-lg"></div>
         </div>
       </div>
     );
@@ -367,9 +367,9 @@ export function TranscribeCppModelManager({
 
   if (error) {
     return (
-      <div className={`bg-red-50 border border-red-200 rounded-lg p-4 ${className}`}>
-        <p className="text-sm text-red-800">{t('models.transcribeCpp.failedToLoadModels')}</p>
-        <p className="text-xs text-red-600 mt-1">{error}</p>
+      <div className={`bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-4 ${className}`}>
+        <p className="text-sm text-red-800 dark:text-red-200">{t('models.transcribeCpp.failedToLoadModels')}</p>
+        <p className="text-xs text-red-600 dark:text-red-300 mt-1">{error}</p>
       </div>
     );
   }
@@ -393,7 +393,7 @@ export function TranscribeCppModelManager({
       <button
         type="button"
         onClick={() => { void client?.openModelsFolder(); }}
-        className="text-xs text-gray-500 hover:text-gray-700 underline"
+        className="text-xs text-muted-foreground hover:text-foreground underline"
       >
         {t('models.transcribeCpp.openModelsFolder')}
       </button>
@@ -445,12 +445,12 @@ function TranscribeCppModelCard({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onClick={() => { if (canSelect && !isSelected) onSelect(); }}
-      className={`relative rounded-lg border-2 bg-white transition-all ${
+      className={`relative rounded-lg border-2 bg-card transition-all ${
         isSelected
-          ? 'border-blue-500 ring-1 ring-blue-200'
+          ? 'border-blue-500 ring-1 ring-blue-200 dark:ring-blue-800'
           : available
-            ? 'border-green-200'
-            : 'border-gray-200'
+            ? 'border-green-200 dark:border-green-800'
+            : 'border-border'
       } ${canSelect && !isSelected ? 'cursor-pointer hover:border-blue-300' : ''}`}
       data-testid={`transcribecpp-model-${model.name}`}
       data-model-family={model.family}
@@ -461,29 +461,29 @@ function TranscribeCppModelCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <h3 className="font-semibold text-gray-900">{model.display_name}</h3>
-              <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full font-medium">
+              <h3 className="font-semibold text-foreground">{model.display_name}</h3>
+              <span className="text-xs bg-muted text-foreground px-2 py-0.5 rounded-full font-medium">
                 {model.quantization}
               </span>
-              <span className="text-xs text-gray-500">{quantizationNote(model.quantization)}</span>
-              <span className="text-xs text-gray-500">{formatModelSize(model.size_mb)}</span>
+              <span className="text-xs text-muted-foreground">{quantizationNote(model.quantization)}</span>
+              <span className="text-xs text-muted-foreground">{formatModelSize(model.size_mb)}</span>
             </div>
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-muted-foreground">
               {modelDescription(model.family, model.description)}
             </p>
-            <p className="text-xs text-gray-400 mt-1">{model.family}</p>
+            <p className="text-xs text-muted-foreground mt-1">{model.family}</p>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             {available && !isCancelling && (
               <>
                 {isSelected ? (
-                  <div className="flex items-center gap-1.5 text-blue-600">
+                  <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
                     <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
                     <span className="text-xs font-medium">{t('models.common.selected')}</span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5 text-green-600">
+                  <div className="flex items-center gap-1.5 text-green-600 dark:text-green-400">
                     <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                     <span className="text-xs font-medium">{t('models.common.ready')}</span>
                   </div>
@@ -492,7 +492,7 @@ function TranscribeCppModelCard({
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onDelete(); }}
-                      className="text-gray-400 hover:text-red-600 transition-colors p-1"
+                      className="text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors p-1"
                       title={t('models.common.deleteModelTitle')}
                       aria-label={t('models.common.deleteModelAria', { name: model.display_name })}
                     >
@@ -536,36 +536,36 @@ function TranscribeCppModelCard({
         </div>
 
         {(downloading || isCancelling) && (
-          <div className="mt-3 pt-3 border-t border-gray-200">
+          <div className="mt-3 pt-3 border-t border-border">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-blue-600">
+                <span className="text-sm font-medium text-blue-600 dark:text-blue-400">
                   {isCancelling ? t('models.common.cancelling') : t('models.common.downloading')}
                 </span>
                 {!isCancelling && (
-                  <span className="text-sm font-semibold text-blue-600">{Math.round(progress)}%</span>
+                  <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">{Math.round(progress)}%</span>
                 )}
               </div>
               {isCancelling ? (
-                <span className="text-xs text-gray-500 font-medium px-2 py-1">{t('models.common.cancellationRequested')}</span>
+                <span className="text-xs text-muted-foreground font-medium px-2 py-1">{t('models.common.cancellationRequested')}</span>
               ) : (
                 <button
                   type="button"
                   onClick={(event) => { event.stopPropagation(); onCancel(); }}
-                  className="text-xs text-gray-600 hover:text-red-600 font-medium transition-colors px-2 py-1 rounded hover:bg-red-50"
+                  className="text-xs text-muted-foreground hover:text-red-600 dark:hover:text-red-400 font-medium transition-colors px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-950"
                   title={t('models.common.cancelDownloadTitle')}
                 >
                   {t('common.cancel')}
                 </button>
               )}
             </div>
-            <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {formatModelSize(model.size_mb * progress / 100)} / {formatModelSize(model.size_mb)}
             </p>
           </div>
