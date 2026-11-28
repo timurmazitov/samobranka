@@ -56,6 +56,7 @@ pub mod model_downloader;
 pub mod openrouter;
 pub mod state;
 pub mod summary;
+pub mod theme;
 pub mod tray;
 pub mod utils;
 
@@ -587,6 +588,15 @@ pub fn run() {
             // registers the `app-language-changed` listener. Must precede
             // `create_tray` so ticket 03's menu build can read the state.
             l10n::language::init_app_language(_app.handle());
+
+            // Apply the stored interface theme to the native window chrome
+            // before the window is shown (dark-theme ticket 02): reads
+            // `theme` from preferences.json; `light`/`dark` pin the chrome,
+            // `system`/absent/corrupt follow the OS. The config windows
+            // already exist here (tauri builds them before `setup` runs), so
+            // the theme lands before first meaningful paint. Live switches
+            // go through the frontend's `setTheme` (`@tauri-apps/api/window`).
+            theme::apply_startup_theme(_app.handle());
 
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {

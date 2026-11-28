@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import {
+  applyNativeTheme,
   loadTheme,
   normalizeTheme,
   readThemeMirror,
@@ -66,6 +67,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setThemeState(next);
       writeThemeMirror(next);
       setReady(true);
+      // The native chrome follows the reconciled (authoritative) value
+      // (ticket 02). The Rust startup path already applied the same store
+      // value, so in the common case this is an idempotent echo; only the
+      // reconciled value may reach the chrome — the mirror bridges just the
+      // webview's first paint. Never throws; runs after the gate so a slow
+      // IPC cannot hold the app back.
+      await applyNativeTheme(next);
     };
 
     reconcile();
@@ -107,6 +115,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // must not break the switch (same trade as the language setting).
     setThemeState(next);
     writeThemeMirror(next);
+    // The native chrome (title bar, frame) switches with the interface
+    // (ticket 02); the helper guards on Tauri and never throws.
+    await applyNativeTheme(next);
     try {
       await saveTheme(next);
     } catch (error) {
