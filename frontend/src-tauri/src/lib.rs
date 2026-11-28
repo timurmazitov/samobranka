@@ -56,6 +56,7 @@ pub mod model_downloader;
 pub mod openrouter;
 pub mod state;
 pub mod summary;
+pub mod theme;
 pub mod tray;
 pub mod utils;
 
