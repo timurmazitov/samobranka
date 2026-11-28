@@ -9,7 +9,7 @@
 //! store keeps exactly one writer (the frontend), Rust only reads.
 
 use serde_json::Value;
-use tauri::{AppHandle, Runtime, Theme};
+use tauri::{AppHandle, Manager, Runtime, Theme};
 
 /// The store file the frontend writes the theme to — must match
 /// `frontend/src/lib/theme.ts` (`STORE_FILE`); the same file the interface
@@ -38,6 +38,38 @@ pub fn resolve_theme(stored: Option<&str>) -> Option<Theme> {
         Some("dark") => Some(Theme::Dark),
         _ => None,
     }
+}
+
+/// Reads `theme` from `preferences.json` and applies it to the main window
+/// before the window is shown (spec решение 6). A store that cannot be
+/// opened behaves like the absent key — the chrome follows the OS; startup
+/// must never fail over a theme probe. Called from `setup()` next to the
+/// l10n init: the config windows already exist at that point (tauri builds
+/// them before the user `setup` closure runs), so the theme lands before
+/// first meaningful paint.
+pub fn apply_startup_theme<R: Runtime>(app: &AppHandle<R>) {
+    use tauri_plugin_store::StoreExt;
+
+    let raw = match app.store(PREFERENCES_STORE_FILE) {
+        Ok(store) => store.get(THEME_KEY),
+        Err(e) => {
+            log::warn!(
+                "theme: failed to open {PREFERENCES_STORE_FILE}: {e}; following the OS theme"
+            );
+            None
+        }
+    };
+    let stored = stored_theme_value(raw);
+    let theme = resolve_theme(stored.as_deref());
+    match app.get_webview_window("main") {
+        Some(window) => {
+            if let Err(e) = window.set_theme(theme) {
+                log::warn!("theme: failed to apply the startup theme: {e}");
+            }
+        }
+        None => log::warn!("theme: main window not found; startup theme not applied"),
+    }
+    log::info!("theme: startup theme {theme:?} (stored={stored:?})");
 }
 
 #[cfg(test)]
@@ -90,5 +122,38 @@ mod tests {
         assert_eq!(stored_theme_value(Some(json!(42))), None);
         assert_eq!(stored_theme_value(Some(json!({"mode": "dark"}))), None);
         assert_eq!(stored_theme_value(None), None);
+    }
+
+    // ---- startup application (spec решение 6) ------------------------------
+
+    /// A mock app with the store plugin installed: `apply_startup_theme`
+    /// reads through `app.store`, which panics without the plugin's managed
+    /// `StoreState` (the real app installs it in `run()`). Same fixture as
+    /// `l10n/language.rs` tests.
+    fn mock_app_with_store() -> tauri::App<tauri::test::MockRuntime> {
+        tauri::test::mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app with the store plugin")
+    }
+
+    #[test]
+    fn apply_startup_theme_never_panics_without_a_window() {
+        // The mock runtime has no "main" window (and its `set_theme` is
+        // `unimplemented!()`), so the observable contract here is the read
+        // path: an absent key and a stored value both resolve and log without
+        // panicking — startup must never fail over a theme probe. The real
+        // window application is verified in the Tauri app (ticket 07).
+        use tauri_plugin_store::StoreExt;
+
+        let app = mock_app_with_store();
+        apply_startup_theme(app.handle()); // absent key -> follow the OS
+
+        let store = app.store(PREFERENCES_STORE_FILE).expect("store opens");
+        store.set(THEME_KEY, serde_json::json!("dark"));
+        apply_startup_theme(app.handle()); // stored value -> resolve + warn about the window
+
+        store.set(THEME_KEY, serde_json::json!({"mode": "dark"}));
+        apply_startup_theme(app.handle()); // corrupt value -> follow the OS
     }
 }
