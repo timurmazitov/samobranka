@@ -217,29 +217,35 @@ function viewText(instance: ReactTestRenderer): string {
   return textOf(instance.toJSON());
 }
 
+/** The panels' header bar classes (the bordered top section of each panel). */
+const SUMMARY_HEADER = 'p-4 border-b border-border';
+const TRANSCRIPT_HEADER = 'p-4 border-b border-border';
+
 /** The header's action rows: the date line is a sibling of the centered buttons. */
-function headerRows(instance: ReactTestRenderer, containerClass: string) {
+function headerRows(instance: ReactTestRenderer, containerClass: string, headerClass: string) {
   const root = instance.root.find(
     (node) => typeof node.type === 'string' && node.props.className === containerClass,
   );
   // Inside the split view the panel's buttons live in the shared toolbar bar
-  // and the panel draws no local header at all — hence no header rows.
+  // and the panel draws no local header at all — hence no header rows. Both
+  // panels' headers are migrated to the semantic border token (dark theme,
+  // tickets 05 and 06), so each side's header is found by its own class.
   const header = root
-    .findAll((node) => typeof node.type === 'string' && node.props.className === 'p-4 border-b border-gray-200')
+    .findAll((node) => typeof node.type === 'string' && node.props.className === headerClass)
     .at(0);
   if (!header) return [];
   return (header.children as any[]).filter((child) => typeof child !== 'string');
 }
 
 /** The right-aligned date rows currently rendered in a panel header. */
-function dateRows(instance: ReactTestRenderer, containerClass: string) {
-  return headerRows(instance, containerClass).filter((row) =>
+function dateRows(instance: ReactTestRenderer, containerClass: string, headerClass: string) {
+  return headerRows(instance, containerClass, headerClass).filter((row) =>
     String(row?.props?.className ?? '').includes('justify-end'),
   );
 }
 
-const SUMMARY_ROOT = 'flex-1 min-w-0 flex flex-col bg-white overflow-hidden h-full w-full @container';
-const TRANSCRIPT_ROOT = 'flex h-full min-w-0 w-full bg-white flex-col relative @container';
+const SUMMARY_ROOT = 'flex-1 min-w-0 flex flex-col bg-background overflow-hidden h-full w-full @container';
+const TRANSCRIPT_ROOT = 'flex h-full min-w-0 w-full bg-card flex-col relative @container';
 
 /** A summary that counts as visible content, so the text window is rendered. */
 const visibleSummary = { markdown: '## Notes\n\nThe team agreed on the plan.' } as any;
@@ -254,7 +260,7 @@ test('the summary text window shows the meeting date and time in its top-right c
   expect(viewText(view)).toContain(expectedDate);
 
   const corner = view.root.findAll(
-    (node) => node.type === 'h3' && String(node.props.className).includes('text-gray-500'),
+    (node) => node.type === 'h3' && String(node.props.className).includes('text-muted-foreground'),
   );
   expect(corner).toHaveLength(1);
   expect(textOf(corner[0].props.children)).toBe(expectedDate);
@@ -289,13 +295,13 @@ test('the corner date comes from the meeting moment, not the row creation time',
 test('the summary panel header no longer draws a date row', async () => {
   const view = await render(<SummaryPanel {...summaryProps({ meetingDate })} />);
 
-  expect(dateRows(view, SUMMARY_ROOT)).toHaveLength(0);
+  expect(dateRows(view, SUMMARY_ROOT, SUMMARY_HEADER)).toHaveLength(0);
 });
 
 test('the transcript panel header no longer draws a date row', async () => {
   const view = await render(<TranscriptPanel {...transcriptProps()} />);
 
-  expect(dateRows(view, TRANSCRIPT_ROOT)).toHaveLength(0);
+  expect(dateRows(view, TRANSCRIPT_ROOT, TRANSCRIPT_HEADER)).toHaveLength(0);
   expect(viewText(view)).not.toContain(expectedDate);
 });
 
@@ -348,7 +354,7 @@ test('the date appears exactly once across both tabs', async () => {
       (node) => typeof node.type === 'string' && String(node.props.className).includes('tabular-nums'),
     ),
   ).toHaveLength(0);
-  expect(dateRows(transcriptTab, TRANSCRIPT_ROOT)).toHaveLength(0);
+  expect(dateRows(transcriptTab, TRANSCRIPT_ROOT, TRANSCRIPT_HEADER)).toHaveLength(0);
 
   if (renderer) await act(async () => renderer!.unmount());
   const summaryTab = await render(splitView('summary'));
@@ -358,7 +364,7 @@ test('the date appears exactly once across both tabs', async () => {
   );
   expect(dates).toHaveLength(1);
   expect(textOf(dates[0].props.children)).toBe(expectedDate);
-  expect(dateRows(summaryTab, SUMMARY_ROOT)).toHaveLength(0);
+  expect(dateRows(summaryTab, SUMMARY_ROOT, SUMMARY_HEADER)).toHaveLength(0);
 });
 
 // --- Slice 5: the full meeting title heads the summary text window ---------
@@ -380,11 +386,12 @@ test('the summary text window shows the full meeting title as its main heading',
   expect(textOf(titles[0].props.children)).toBe('Planning call');
 
   // Same size and weight as the accepted meeting title heading
-  // (EditableTitle), black, and wrapping instead of any clipping.
+  // (EditableTitle), in the theme's foreground color, and wrapping instead
+  // of any clipping.
   const classes = String(titles[0].props.className);
   expect(classes).toContain('text-2xl');
   expect(classes).toContain('font-bold');
-  expect(classes).toContain('text-black');
+  expect(classes).toContain('text-foreground');
   expect(classes).not.toContain('line-clamp');
   expect(classes).not.toContain('truncate');
 });

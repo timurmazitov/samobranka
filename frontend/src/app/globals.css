@@ -228,3 +228,19 @@
   background-color: rgb(253 224 71); /* yellow-300 */
   box-shadow: 0 0 0 1px rgb(234 179 8 / 0.6);
 }
+
+/* Dark pairs for the find-replace highlights: translucent yellows glow on
+ * the dark background instead of glaring, and the active match stays the
+ * visually distinct one (stronger fill + ring). Same palette as the
+ * transcript rows' <mark> dark: variants (yellow-500/25 normal,
+ * yellow-400/50 active), so both find-replace surfaces read alike. */
+.dark .ProseMirror .find-replace-match {
+  background-color: rgb(234 179 8 / 0.25); /* yellow-500 at 25% */
+  color: rgb(254 249 195); /* yellow-100 */
+}
+
+.dark .ProseMirror .find-replace-match.find-replace-match-active {
+  background-color: rgb(250 204 21 / 0.5); /* yellow-400 at 50% */
+  color: rgb(254 252 232); /* yellow-50 */
+  box-shadow: 0 0 0 1px rgb(250 204 21 / 0.8); /* yellow-400 at 80% */
+}

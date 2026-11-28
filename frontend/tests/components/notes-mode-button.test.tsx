@@ -161,9 +161,9 @@ function notesModeRows(view: ReactTestRenderer) {
   );
 }
 
-/** The active-mode class as an exact token (`hover:bg-gray-100` is not it). */
+/** The active-mode class as an exact token (`hover:bg-muted` is not it). */
 function hasActiveHighlight(node: any): boolean {
-  return String(node.props.className).split(/\s+/).includes('bg-gray-100');
+  return String(node.props.className).split(/\s+/).includes('bg-muted');
 }
 
 function currentMeetingId(view: ReactTestRenderer): string {

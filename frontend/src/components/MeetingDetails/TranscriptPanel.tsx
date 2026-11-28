@@ -155,10 +155,10 @@ export function TranscriptPanel({
   const toolbarInBar = usePanelToolbar(toolbar);
 
   return (
-    <div className="flex h-full min-w-0 w-full bg-white flex-col relative @container">
+    <div className="flex h-full min-w-0 w-full bg-card flex-col relative @container">
       {/* Title area — locally only when no split view captured the buttons */}
       {!toolbarInBar && (
-        <div className="p-4 border-b border-gray-200">
+        <div className="p-4 border-b border-border">
           {toolbar}
         </div>
       )}
@@ -205,10 +205,10 @@ export function TranscriptPanel({
           The value travels to the summary panel's Generate button through
           the page state (meeting-view-toggle, ticket 06). */}
       {customPrompt !== undefined && onPromptChange !== undefined && !isRecording && convertedSegments.length > 0 && (
-        <div className="p-1 border-t border-gray-200">
+        <div className="p-1 border-t border-border">
           <textarea
             placeholder={t('summary.promptPlaceholder')}
-            className="w-full px-3 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 bg-white shadow-sm min-h-[80px] resize-y"
+            className="w-full px-3 py-2 border border-border rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 bg-card shadow-sm min-h-[80px] resize-y"
             value={customPrompt}
             onChange={(e) => onPromptChange!(e.target.value)}
           />
