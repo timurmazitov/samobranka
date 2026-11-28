@@ -333,18 +333,18 @@ export function SummaryPanel({
   const toolbarInBar = usePanelToolbar(buttonRow);
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden h-full w-full @container">
+    <div className="flex-1 min-w-0 flex flex-col bg-background overflow-hidden h-full w-full @container">
       {/* Top-level actions — always visible, same pattern as TranscriptPanel.
           Locally only when no split view captured the buttons. */}
       {!toolbarInBar && (
-        <div className="p-4 border-b border-gray-200">{buttonRow}</div>
+        <div className="p-4 border-b border-border">{buttonRow}</div>
       )}
 
       {isSummaryLoading ? (
         <div className="flex items-center justify-center flex-1">
           <div className="text-center">
             <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
-            <p className="text-gray-600">{t('summary.generating')}</p>
+            <p className="text-muted-foreground">{t('summary.generating')}</p>
           </div>
         </div>
       ) : !hasSummary ? (
@@ -366,11 +366,11 @@ export function SummaryPanel({
               p-6 (24px) plus the editor's own 54px text inset — so the title
               starts exactly where the summary text starts. */}
           <div className={`flex items-start justify-between gap-4 pt-4 ${summaryTextInEditor ? 'pl-[78px] pr-6' : 'px-6'}`}>
-            <h1 className="min-w-0 break-words text-2xl font-bold text-black">
+            <h1 className="min-w-0 break-words text-2xl font-bold text-foreground">
               {meetingTitle}
             </h1>
             {formattedMeetingDate && (
-              <h3 className="text-lg font-medium text-gray-500 tabular-nums whitespace-nowrap">
+              <h3 className="text-lg font-medium text-muted-foreground tabular-nums whitespace-nowrap">
                 {formattedMeetingDate}
               </h3>
             )}
@@ -411,9 +411,9 @@ export function SummaryPanel({
               }}
             />
             {summaryStatus !== 'idle' && (
-              <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-red-100 text-red-700' :
-                summaryStatus === 'completed' ? 'bg-green-100 text-green-700' :
-                  'bg-blue-100 text-blue-700'
+              <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-400' :
+                summaryStatus === 'completed' ? 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-400' :
+                  'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-400'
                 }`}>
                 <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
               </div>

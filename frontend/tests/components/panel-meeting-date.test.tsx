@@ -218,7 +218,7 @@ function viewText(instance: ReactTestRenderer): string {
 }
 
 /** The panels' header bar classes (the bordered top section of each panel). */
-const SUMMARY_HEADER = 'p-4 border-b border-gray-200';
+const SUMMARY_HEADER = 'p-4 border-b border-border';
 const TRANSCRIPT_HEADER = 'p-4 border-b border-border';
 
 /** The header's action rows: the date line is a sibling of the centered buttons. */
@@ -227,7 +227,9 @@ function headerRows(instance: ReactTestRenderer, containerClass: string, headerC
     (node) => typeof node.type === 'string' && node.props.className === containerClass,
   );
   // Inside the split view the panel's buttons live in the shared toolbar bar
-  // and the panel draws no local header at all — hence no header rows.
+  // and the panel draws no local header at all — hence no header rows. Both
+  // panels' headers are migrated to the semantic border token (dark theme,
+  // tickets 05 and 06), so each side's header is found by its own class.
   const header = root
     .findAll((node) => typeof node.type === 'string' && node.props.className === headerClass)
     .at(0);
@@ -242,7 +244,7 @@ function dateRows(instance: ReactTestRenderer, containerClass: string, headerCla
   );
 }
 
-const SUMMARY_ROOT = 'flex-1 min-w-0 flex flex-col bg-white overflow-hidden h-full w-full @container';
+const SUMMARY_ROOT = 'flex-1 min-w-0 flex flex-col bg-background overflow-hidden h-full w-full @container';
 const TRANSCRIPT_ROOT = 'flex h-full min-w-0 w-full bg-card flex-col relative @container';
 
 /** A summary that counts as visible content, so the text window is rendered. */
@@ -258,7 +260,7 @@ test('the summary text window shows the meeting date and time in its top-right c
   expect(viewText(view)).toContain(expectedDate);
 
   const corner = view.root.findAll(
-    (node) => node.type === 'h3' && String(node.props.className).includes('text-gray-500'),
+    (node) => node.type === 'h3' && String(node.props.className).includes('text-muted-foreground'),
   );
   expect(corner).toHaveLength(1);
   expect(textOf(corner[0].props.children)).toBe(expectedDate);
@@ -384,11 +386,12 @@ test('the summary text window shows the full meeting title as its main heading',
   expect(textOf(titles[0].props.children)).toBe('Planning call');
 
   // Same size and weight as the accepted meeting title heading
-  // (EditableTitle), black, and wrapping instead of any clipping.
+  // (EditableTitle), in the theme's foreground color, and wrapping instead
+  // of any clipping.
   const classes = String(titles[0].props.className);
   expect(classes).toContain('text-2xl');
   expect(classes).toContain('font-bold');
-  expect(classes).toContain('text-black');
+  expect(classes).toContain('text-foreground');
   expect(classes).not.toContain('line-clamp');
   expect(classes).not.toContain('truncate');
 });
