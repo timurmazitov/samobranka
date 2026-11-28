@@ -248,10 +248,10 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => router.push('/')}
-                className={`p-2 rounded-lg transition-colors duration-150 ${isHomePage ? 'bg-gray-100' : 'hover:bg-gray-100'
+                className={`p-2 rounded-lg transition-colors duration-150 ${isHomePage ? 'bg-muted' : 'hover:bg-muted'
                   }`}
               >
-                <Home className="w-5 h-5 text-gray-600" />
+                <Home className="w-5 h-5 text-muted-foreground" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
@@ -263,10 +263,10 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={handleNotesModeClick}
-                className={`p-2 rounded-lg transition-colors duration-150 ${isNotesModeActive ? 'bg-gray-100' : 'hover:bg-gray-100'
+                className={`p-2 rounded-lg transition-colors duration-150 ${isNotesModeActive ? 'bg-muted' : 'hover:bg-muted'
                   }`}
               >
-                <NotebookPen className="w-5 h-5 text-gray-600" />
+                <NotebookPen className="w-5 h-5 text-muted-foreground" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
@@ -297,9 +297,9 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => openImportDialog()}
-                className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50"
+                className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50 dark:bg-blue-950/60 dark:hover:bg-blue-900/60"
               >
-                <Upload className="w-5 h-5 text-blue-600" />
+                <Upload className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
@@ -311,10 +311,10 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
-                className={`p-2 rounded-lg transition-colors duration-150 ${isSettingsPage ? 'bg-gray-100' : 'hover:bg-gray-100'
+                className={`p-2 rounded-lg transition-colors duration-150 ${isSettingsPage ? 'bg-muted' : 'hover:bg-muted'
                   }`}
               >
-                <Settings className="w-5 h-5 text-gray-600" />
+                <Settings className="w-5 h-5 text-muted-foreground" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
@@ -336,7 +336,7 @@ const Sidebar: React.FC = () => {
           the button. */}
       <button
         onClick={toggleCollapse}
-        className="absolute bottom-3 left-3 z-50 p-1 bg-white hover:bg-gray-100 rounded-full shadow-lg border"
+        className="absolute bottom-3 left-3 z-50 p-1 bg-card hover:bg-muted rounded-full shadow-lg border"
       >
         {isCollapsed ? (
           <ChevronRightCircle className="w-6 h-6" />
@@ -346,7 +346,7 @@ const Sidebar: React.FC = () => {
       </button>
 
       <div
-        className={`h-screen bg-white border-r shadow-sm flex flex-col transition-all duration-300 pb-12 ${isCollapsed ? 'w-16' : 'w-64'
+        className={`h-screen bg-card border-r shadow-sm flex flex-col transition-all duration-300 pb-12 ${isCollapsed ? 'w-16' : 'w-64'
           }`}
       >
         {/*  Header with traffic light spacing */}
@@ -359,7 +359,7 @@ const Sidebar: React.FC = () => {
           <div className="flex-1">
             {!isCollapsed && (
               <div className="p-3">
-                {/* <span className="text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 mb-2 block items-center">
+                {/* <span className="text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 dark:bg-blue-950/60 dark:border-blue-900 dark:text-blue-100 mb-2 block items-center">
                   <span>Samobranka</span>
                 </span> */}
                 <Logo isCollapsed={isCollapsed} />
@@ -376,14 +376,14 @@ const Sidebar: React.FC = () => {
               <>
                 <div
                   onClick={() => router.push('/')}
-                  className="p-3  text-lg items-center hover:bg-gray-100 h-10   flex mx-3 mt-3 rounded-lg cursor-pointer"
+                  className="p-3  text-lg items-center hover:bg-muted h-10   flex mx-3 mt-3 rounded-lg cursor-pointer"
                 >
                   <Home className="w-4 h-4 mr-2" />
                   <span>{t('nav.home')}</span>
                 </div>
                 <div
                   onClick={handleNotesModeClick}
-                  className={`p-3  text-lg items-center h-10   flex mx-3 mt-3 rounded-lg cursor-pointer ${isNotesModeActive ? 'bg-gray-100' : 'hover:bg-gray-100'
+                  className={`p-3  text-lg items-center h-10   flex mx-3 mt-3 rounded-lg cursor-pointer ${isNotesModeActive ? 'bg-muted' : 'hover:bg-muted'
                     }`}
                 >
                   <NotebookPen className="w-4 h-4 mr-2" />
@@ -402,7 +402,7 @@ const Sidebar: React.FC = () => {
         {/* Footer */}
         {!isCollapsed && (
 
-          <div className="flex-shrink-0 p-2 border-t border-gray-100">
+          <div className="flex-shrink-0 p-2 border-t border-border">
             <button
               onClick={handleRecordingToggle}
               disabled={isRecording}
@@ -423,7 +423,7 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => openImportDialog()}
-              className="w-full flex items-center justify-center px-3 py-2 mt-1 text-sm font-medium text-gray-700 bg-blue-100 hover:bg-blue-200 rounded-lg transition-colors shadow-sm"
+              className="w-full flex items-center justify-center px-3 py-2 mt-1 text-sm font-medium text-gray-700 bg-blue-100 hover:bg-blue-200 dark:bg-blue-950/70 dark:hover:bg-blue-900/70 dark:text-blue-100 rounded-lg transition-colors shadow-sm"
             >
               <Upload className="w-4 h-4 mr-2" />
               <span>{t('nav.importAudio')}</span>
@@ -431,7 +431,7 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
-              className="w-full flex items-center justify-center px-3 py-1.5 mt-1 mb-1 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 rounded-lg transition-colors shadow-sm"
+              className="w-full flex items-center justify-center px-3 py-1.5 mt-1 mb-1 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100 rounded-lg transition-colors shadow-sm"
             >
               <Settings className="w-4 h-4 mr-2" />
               <span>{t('nav.settings')}</span>

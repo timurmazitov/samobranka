@@ -314,8 +314,8 @@ export function MeetingList() {
         <div
           className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
-            : `px-3 py-2 my-0.5 rounded-md text-sm ${isActive ? 'bg-blue-100 text-blue-700 font-medium hover:bg-blue-200' :
-              hasTranscriptMatch ? 'bg-yellow-50 hover:bg-yellow-100' : 'hover:bg-gray-200/70'
+            : `px-3 py-2 my-0.5 rounded-md text-sm ${isActive ? 'bg-blue-100 text-blue-700 font-medium hover:bg-blue-200 dark:bg-blue-950/70 dark:text-blue-200 dark:hover:bg-blue-900/70' :
+              hasTranscriptMatch ? 'bg-yellow-50 hover:bg-yellow-100 dark:bg-yellow-950/40 dark:hover:bg-yellow-900/40' : 'hover:bg-muted'
             } cursor-pointer`
             }`}
           style={item.type === 'folder' && depth === 0 ? {} : { paddingLeft }}
@@ -338,13 +338,13 @@ export function MeetingList() {
               <span className={depth === 0 ? "" : "font-medium"}>{item.title}</span>
               <div className="ml-auto">
                 {isExpanded ? (
-                  <ChevronDown className="w-4 h-4 text-gray-500" />
+                  <ChevronDown className="w-4 h-4 text-muted-foreground" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-gray-500" />
+                  <ChevronRight className="w-4 h-4 text-muted-foreground" />
                 )}
               </div>
               {searchQuery && item.id === 'meetings' && isSearching && (
-                <span className="ml-2 text-xs text-blue-500 animate-pulse">{t('common.searching')}</span>
+                <span className="ml-2 text-xs text-blue-500 dark:text-blue-400 animate-pulse">{t('common.searching')}</span>
               )}
             </>
           ) : (
@@ -399,14 +399,14 @@ export function MeetingList() {
           hint stays, on the header's old spot above the list. */}
       {searchQuery && isSearching && (
         <div className="flex-shrink-0 flex items-center h-10 mx-3 mt-3 px-3">
-          <span className="text-xs text-blue-500 animate-pulse">{t('common.searching')}</span>
+          <span className="text-xs text-blue-500 dark:text-blue-400 animate-pulse">{t('common.searching')}</span>
         </div>
       )}
 
       {/* Scrollable meeting items */}
       <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
         {meetings.length === 0 ? (
-          <div className="px-3 py-8 text-center text-sm text-gray-500">
+          <div className="px-3 py-8 text-center text-sm text-muted-foreground">
             {t('notesColumn.emptyNotes')}
           </div>
         ) : (
@@ -440,7 +440,7 @@ export function MeetingList() {
             <h3 className="text-lg font-semibold mb-4">{t('sidebar.editMeeting')}</h3>
             <div className="space-y-4">
               <div>
-                <label htmlFor="meeting-title" className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="meeting-title" className="block text-sm font-medium text-foreground mb-2">
                   {t('sidebar.meetingTitle')}
                 </label>
                 <input
@@ -455,13 +455,13 @@ export function MeetingList() {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   placeholder={t('sidebar.meetingTitlePlaceholder')}
                   autoFocus
                 />
               </div>
               <div>
-                <label htmlFor="meeting-date-time" className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="meeting-date-time" className="block text-sm font-medium text-foreground mb-2">
                   {t('sidebar.meetingDateTime')}
                 </label>
                 <input
@@ -476,9 +476,9 @@ export function MeetingList() {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
-                <p className="mt-2 text-xs text-gray-500">
+                <p className="mt-2 text-xs text-muted-foreground">
                   {t('sidebar.meetingDateHint')}
                 </p>
               </div>
@@ -487,7 +487,7 @@ export function MeetingList() {
           <DialogFooter>
             <button
               onClick={handleEditCancel}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors"
+              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100 rounded-md transition-colors"
             >
               {t('common.cancel')}
             </button>

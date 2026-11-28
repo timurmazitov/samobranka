@@ -121,7 +121,7 @@ test('the meeting moment and length share one quiet line under the title', async
   const view = await render({ recordedAt, durationSeconds: 42 * 60 });
 
   const line = view.root.find(
-    (node) => typeof node.type === 'string' && node.props.className === 'mt-1 ml-8 text-xs text-gray-500',
+    (node) => typeof node.type === 'string' && node.props.className === 'mt-1 ml-8 text-xs text-muted-foreground',
   );
   expect(textOf(line.props.children)).toBe('18/11/2026, 14:32 · 42 min');
 });
@@ -140,7 +140,7 @@ test('neither part means no second line at all', async () => {
   const view = await render();
 
   expect(viewText(view)).not.toContain('·');
-  expect(classNames(view).some((className) => className.includes('text-xs text-gray-500'))).toBe(false);
+  expect(classNames(view).some((className) => className.includes('text-xs text-muted-foreground'))).toBe(false);
 });
 
 test('the search match stays below the date line', async () => {
