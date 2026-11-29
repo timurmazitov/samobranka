@@ -506,7 +506,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
         )}
 
         {/* {showPlayback && recordingPath && (
-        <div className="text-sm text-muted-foreground px-4">
+        <div className="text-sm text-gray-600 px-4">
           Recording saved to: {recordingPath}
         </div>
       )} */}

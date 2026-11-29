@@ -359,7 +359,7 @@ const Sidebar: React.FC = () => {
           <div className="flex-1">
             {!isCollapsed && (
               <div className="p-3">
-                {/* <span className="text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 dark:bg-blue-950/60 dark:border-blue-900 dark:text-blue-100 mb-2 block items-center">
+                {/* <span className="text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 mb-2 block items-center">
                   <span>Samobranka</span>
                 </span> */}
                 <Logo isCollapsed={isCollapsed} />
