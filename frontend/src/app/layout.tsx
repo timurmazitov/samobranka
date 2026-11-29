@@ -216,7 +216,8 @@ export default function RootLayout({
   }
 
   return (
-    <html lang="en">
+    // suppressHydrationWarning: public/theme-init.js sets the .dark class and color-scheme on <html> before hydration, so the attribute mismatch is expected.
+    <html lang="en" suppressHydrationWarning>
       <body className={`${sourceSans3.variable} font-sans antialiased`}>
         {/* Applies the mirrored theme before first paint (no white flash with
             a dark theme). Must stay synchronous and first in <body>; an
