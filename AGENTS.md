@@ -81,6 +81,8 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 | Summary providers and orchestration | [summary/](frontend/src-tauri/src/summary/) |
 | Recording UI and shared frontend state | [page.tsx](frontend/src/app/page.tsx), [SidebarProvider.tsx](frontend/src/components/Sidebar/SidebarProvider.tsx), [RecordingStateContext.tsx](frontend/src/contexts/RecordingStateContext.tsx) |
 | Notes column (permanent meeting list between sidebar and content), its width persistence and layout offsets | [NotesColumn/](frontend/src/components/NotesColumn/), [notes-column-width.ts](frontend/src/lib/notes-column-width.ts), [layout-offset.ts](frontend/src/lib/layout-offset.ts), [meeting-route.ts](frontend/src/lib/meeting-route.ts) |
+| Theme model and store/localStorage bridge, provider, anti-flash script, settings card | [theme.ts](frontend/src/lib/theme.ts), [ThemeContext.tsx](frontend/src/contexts/ThemeContext.tsx), [theme-init.js](frontend/public/theme-init.js), [ThemeSelector.tsx](frontend/src/components/ThemeSelector.tsx) |
+| Native window theme at startup | [theme.rs](frontend/src-tauri/src/theme.rs) |
 
 ## Verification and Privacy
 
