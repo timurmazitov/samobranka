@@ -148,13 +148,13 @@ export function FindReplacePanel({
             >
                 <div className="w-72 rounded-lg border border-border bg-popover p-3 shadow-lg">
                     <div className="mb-2 flex items-center justify-between">
-                        <span className="text-sm font-medium text-gray-700 dark:text-foreground">
+                        <span className="text-sm font-medium text-foreground dark:text-foreground">
                             {t('findReplace.title')}
                         </span>
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-foreground"
+                            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-foreground"
                             title={t('common.close')}
                             aria-label={t('common.close')}
                         >
@@ -173,7 +173,7 @@ export function FindReplacePanel({
                                 aria-label={t('findReplace.searchPlaceholder')}
                                 className={cn(
                                     'h-8 text-sm',
-                                    noMatches && 'border-red-500 focus-visible:ring-red-500',
+                                    noMatches && 'border-destructive focus-visible:ring-destructive',
                                 )}
                             />
                             <Input
@@ -215,7 +215,7 @@ export function FindReplacePanel({
                         <span
                             className={cn(
                                 'min-w-[3.5rem] text-center text-sm tabular-nums',
-                                noMatches ? 'text-red-600 dark:text-red-500' : 'text-muted-foreground',
+                                noMatches ? 'text-destructive dark:text-red-500' : 'text-muted-foreground',
                             )}
                         >
                             {current} / {total}

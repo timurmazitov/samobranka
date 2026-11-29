@@ -95,7 +95,7 @@ export function SummaryGeneratorButtonGroup({
         <Button
           variant="outline"
           size="sm"
-          className="bg-gradient-to-r from-red-50 to-orange-50 hover:from-red-100 hover:to-orange-100 border-red-200 dark:from-red-950 dark:to-orange-950 dark:hover:from-red-900 dark:hover:to-orange-900 dark:border-red-800 px-3 gap-2"
+          className="bg-destructive/10 hover:bg-destructive/20 border-destructive/30 dark:from-red-950 dark:to-orange-950 dark:hover:from-red-900 dark:hover:to-orange-900 dark:border-red-800 px-3 gap-2"
           onClick={() => {
             onStopGeneration();
           }}
@@ -108,7 +108,7 @@ export function SummaryGeneratorButtonGroup({
         <Button
           variant="outline"
           size="sm"
-          className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200 dark:from-blue-950 dark:to-purple-950 dark:hover:from-blue-900 dark:hover:to-purple-900 dark:border-blue-800 px-3 gap-2"
+          className="bg-primary/10 hover:bg-primary/20 border-primary/30 dark:from-blue-950 dark:to-purple-950 dark:hover:from-blue-900 dark:hover:to-purple-900 dark:border-blue-800 px-3 gap-2"
           onClick={() => {
             void onGenerateSummary(customPrompt);
           }}
@@ -191,7 +191,7 @@ export function SummaryGeneratorButtonGroup({
               >
                 <span>{template.name}</span>
                 {selectedTemplate === template.id && (
-                  <Check className="h-4 w-4 text-green-600" />
+                  <Check className="h-4 w-4 text-success" />
                 )}
               </DropdownMenuItem>
             ))}

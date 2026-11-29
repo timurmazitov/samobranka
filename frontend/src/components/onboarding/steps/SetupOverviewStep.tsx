@@ -96,7 +96,7 @@ export function SetupOverviewStep() {
         <div className="w-full max-w-xs space-y-4">
           <Button
             onClick={handleContinue}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900"
+            className="w-full h-11 bg-primary hover:bg-primary/90 text-primary-foreground dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900"
           >
             {t('onboarding.setupOverview.letsGo')}
           </Button>

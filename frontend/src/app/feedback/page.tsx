@@ -36,7 +36,7 @@ export default function FeedbackPage() {
         <button
           type="button"
           onClick={() => router.back()}
-          className="flex items-center gap-2 rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex items-center gap-2 rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           {t('common.back')}
@@ -56,7 +56,7 @@ export default function FeedbackPage() {
                     onClick={() => void openExternalLink(link.url)}
                     aria-label={t(link.labelKey)}
                     title={t(link.labelKey)}
-                    className={`inline-flex min-h-11 items-center justify-center gap-1 rounded text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-ring focus-visible:ring-offset-2 ${'icon' in link ? 'min-w-11' : ''}`}
+                    className={`inline-flex min-h-11 items-center justify-center gap-1 rounded text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:focus-visible:ring-ring focus-visible:ring-offset-2 ${'icon' in link ? 'min-w-11' : ''}`}
                   >
                     {'icon' in link ? (
                       <svg aria-hidden="true" focusable="false" className="h-5 w-5">

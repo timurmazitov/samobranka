@@ -66,17 +66,17 @@ export function BluetoothPlaybackWarning({
 
   return (
     <Alert
-      className="mb-4 border-yellow-500 bg-yellow-50 text-yellow-900"
+      className="mb-4 border-warning/40 bg-warning/10 text-warning"
       role="alert"
       aria-live="polite"
     >
-      <Speaker className="h-4 w-4 text-yellow-600" />
+      <Speaker className="h-4 w-4 text-warning" />
       <div className="flex items-start justify-between w-full">
         <div className="flex-1">
-          <AlertTitle className="text-yellow-900 font-semibold">
+          <AlertTitle className="text-warning font-semibold">
             {t('warnings.bluetooth.title')}
           </AlertTitle>
-          <AlertDescription className="text-yellow-800 mt-1">
+          <AlertDescription className="text-warning mt-1">
             <Trans
               i18nKey="warnings.bluetooth.description"
               values={{ device: deviceName }}
@@ -87,7 +87,7 @@ export function BluetoothPlaybackWarning({
               href="https://github.com/your-org/samobranka/blob/main/BLUETOOTH_PLAYBACK_NOTICE.md"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline hover:text-yellow-900 font-medium mt-2 inline-block"
+              className="underline hover:text-warning font-medium mt-2 inline-block"
             >
               {t('warnings.bluetooth.learnMore')}
             </a>
@@ -97,7 +97,7 @@ export function BluetoothPlaybackWarning({
           variant="ghost"
           size="icon"
           onClick={() => setIsDismissed(true)}
-          className="ml-4 h-6 w-6 text-yellow-700 hover:text-yellow-900 hover:bg-yellow-100"
+          className="ml-4 h-6 w-6 text-warning hover:text-warning hover:bg-warning/20"
           aria-label={t('warnings.bluetooth.dismiss')}
         >
           <X className="h-4 w-4" />

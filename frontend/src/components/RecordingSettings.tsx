@@ -199,11 +199,11 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
             </button>
           </div>
 
-          <div className="p-4 border rounded-lg bg-blue-50 dark:bg-[#3994BC26]">
-            <div className="text-sm text-blue-800 dark:text-blue-200">
+          <div className="p-4 border rounded-lg bg-primary/10 dark:bg-[#3994BC26]">
+            <div className="text-sm text-primary dark:text-blue-200">
               <strong>{t('recordingSettings.fileFormat')}:</strong> {t('recordingSettings.fileFormatFiles', { format: preferences.file_format.toUpperCase() })}
             </div>
-            <div className="text-xs text-blue-600 dark:text-[#48A0C7] mt-1">
+            <div className="text-xs text-primary dark:text-[#48A0C7] mt-1">
               {t('recordingSettings.timestampHint', { format: preferences.file_format })}
             </div>
           </div>
@@ -212,8 +212,8 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
 
       {/* Info when auto_save is disabled */}
       {!preferences.auto_save && (
-        <div className="p-4 border rounded-lg bg-yellow-50 dark:bg-yellow-950">
-          <div className="text-sm text-yellow-800 dark:text-yellow-200">
+        <div className="p-4 border rounded-lg bg-warning/10 dark:bg-yellow-950">
+          <div className="text-sm text-warning dark:text-yellow-200">
             {t('recordingSettings.autoSaveDisabled')}
           </div>
         </div>

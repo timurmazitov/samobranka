@@ -25,13 +25,13 @@ export async function showRecordingNotification(): Promise<void> {
             <p className="text-sm font-medium text-foreground">
               {i18n.t('recordingNotification.description')}
             </p>
-            <label className="flex items-center gap-2 text-xs cursor-pointer hover:bg-blue-100 dark:hover:bg-[#3994BC33]/50 p-2 rounded transition-colors">
+            <label className="flex items-center gap-2 text-xs cursor-pointer hover:bg-primary/20 dark:hover:bg-[#3994BC33]/50 p-2 rounded transition-colors">
               <input
                 type="checkbox"
                 onChange={(e) => {
                   dontShowAgain = e.target.checked;
                 }}
-                className="rounded border-input text-blue-600 focus:ring-blue-500 dark:focus:ring-ring focus:ring-2"
+                className="rounded border-input text-primary focus:ring-ring dark:focus:ring-ring focus:ring-2"
               />
               <span className="select-none text-foreground">{i18n.t('recordingNotification.dontShowAgain')}</span>
             </label>
@@ -45,7 +45,7 @@ export async function showRecordingNotification(): Promise<void> {
                 }
                 toast.dismiss(toastId);
               }}
-              className="w-full px-3 py-1.5 bg-gray-900 text-white text-xs rounded hover:bg-gray-800 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200 transition-colors font-medium"
+              className="w-full px-3 py-1.5 bg-primary text-primary-foreground text-xs rounded hover:bg-primary/90 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-gray-200 transition-colors font-medium"
             >
               {i18n.t('recordingNotification.acknowledge')}
             </button>

@@ -54,7 +54,7 @@ export function MeetingDetailsSplitView({
                 <TabsTrigger
                   key={tab.value}
                   value={tab.value}
-                  className="relative z-10 flex items-center gap-2 rounded-none border-0 bg-transparent px-6 py-4 text-muted-foreground data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none hover:text-foreground dark:data-[state=active]:text-blue-400"
+                  className="relative z-10 flex items-center gap-2 rounded-none border-0 bg-transparent px-6 py-4 text-muted-foreground data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none hover:text-foreground dark:data-[state=active]:text-blue-400"
                 >
                   <Icon className="h-4 w-4" />
                   {t(tab.labelKey)}

@@ -196,17 +196,17 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
           <DialogTitle className="flex items-center gap-2">
             {isDownloading ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
                 {t('updates.dialog.downloadingTitle')}
               </>
             ) : error ? (
               <>
-                <AlertCircle className="h-5 w-5 text-red-600" />
+                <AlertCircle className="h-5 w-5 text-destructive" />
                 {t('updates.dialog.errorTitle')}
               </>
             ) : (
               <>
-                <Download className="h-5 w-5 text-blue-600" />
+                <Download className="h-5 w-5 text-primary" />
                 {t('updates.dialog.availableTitle')}
               </>
             )}
@@ -230,7 +230,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">{t('updates.dialog.newVersion')}</span>
-                  <span className="font-medium text-blue-600 dark:text-[#48A0C7]">{updateInfo.version}</span>
+                  <span className="font-medium text-primary dark:text-[#48A0C7]">{updateInfo.version}</span>
                 </div>
                 {updateInfo.date && (
                   <div className="flex justify-between text-sm">
@@ -242,7 +242,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
 
               {updateInfo.body && (
                 <div className="bg-muted rounded-lg p-3 max-h-40 overflow-y-auto">
-                  <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
+                  <p className="text-sm text-foreground dark:text-gray-300 whitespace-pre-wrap">
                     {updateInfo.body}
                   </p>
                 </div>
@@ -255,7 +255,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
               <div className="relative">
                 <div className="w-full bg-muted rounded-full h-3">
                   <div
-                    className="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-out"
+                    className="bg-primary h-3 rounded-full transition-all duration-300 ease-out"
                     style={{ width: `${Math.min(progress.percentage, 100)}%` }}
                   />
                 </div>
@@ -275,8 +275,8 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
           )}
 
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3 dark:bg-red-950/50 dark:border-red-900">
-              <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
+            <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-3 dark:bg-red-950/50 dark:border-red-900">
+              <p className="text-sm text-destructive dark:text-red-300">{error}</p>
             </div>
           )}
         </div>
@@ -287,7 +287,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
               <Button variant="outline" onClick={() => handleOpenChange(false)}>
                 {t('updates.dialog.later')}
               </Button>
-              <Button onClick={handleDownloadAndInstall} className="bg-blue-600 hover:bg-blue-700 text-white">
+              <Button onClick={handleDownloadAndInstall} className="bg-primary hover:bg-primary/90 text-white">
                 <Download className="h-4 w-4 mr-2" />
                 {t('updates.dialog.downloadAndInstall')}
               </Button>

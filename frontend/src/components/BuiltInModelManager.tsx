@@ -307,8 +307,8 @@ export function BuiltInModelManager({
                   ? 'bg-card border-border'
                   : 'bg-card',
                 selectedModel === model.name
-                  ? 'ring-2 ring-gray-800 border-gray-800 dark:ring-gray-200 dark:border-gray-200'
-                  : 'border-border hover:border-gray-300 dark:hover:border-gray-600',
+                  ? 'ring-2 ring-ring border-foreground dark:ring-gray-200 dark:border-gray-200'
+                  : 'border-border hover:border-muted-foreground/50 dark:hover:border-gray-600',
                 isAvailable && !modelIsDownloading && 'cursor-pointer'
               )}
               onClick={() => {
@@ -324,25 +324,25 @@ export function BuiltInModelManager({
                     <span className="min-w-0 break-words text-base font-bold leading-snug text-foreground">{model.display_name || model.name}</span>
                     {isAvailable && (
                       <>
-                        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-green-600 dark:text-green-400">
-                          <span className="h-2 w-2 rounded-full bg-green-600"></span>
+                        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-success dark:text-green-400">
+                          <span className="h-2 w-2 rounded-full bg-success"></span>
                           {t('models.common.ready')}
                         </span>
                         {selectedModel === model.name && (
-                          <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-[#3994BC26] dark:text-[#48A0C7]">
+                          <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary dark:bg-[#3994BC26] dark:text-[#48A0C7]">
                             {t('models.common.selected')}
                           </span>
                         )}
                       </>
                     )}
                     {isCorrupted && (
-                      <span className="flex shrink-0 items-center gap-1 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-950 dark:text-red-300">
+                      <span className="flex shrink-0 items-center gap-1 rounded bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive dark:bg-red-950 dark:text-red-300">
                         <BadgeAlert className="h-3 w-3" />
                         {t('models.builtIn.corrupted')}
                       </span>
                     )}
                     {isError && (
-                      <span className="shrink-0 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-950 dark:text-red-300">
+                      <span className="shrink-0 rounded bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive dark:bg-red-950 dark:text-red-300">
                         {t('models.builtIn.error')}
                       </span>
                     )}
@@ -423,7 +423,7 @@ export function BuiltInModelManager({
                   {/* Available - Show small trash icon (only if not currently selected) */}
                   {isAvailable && !modelIsDownloading && selectedModel !== model.name && (
                     <button
-                      className="p-2 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
+                      className="p-2 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-destructive dark:hover:text-red-400"
                       onClick={(e) => {
                         e.stopPropagation();
                         deleteModel(model.name);
@@ -440,7 +440,7 @@ export function BuiltInModelManager({
                   <p className="mb-1">{model.description}</p>
                 )}
                 {(isError || isCorrupted) && (
-                  <p className="mb-1 text-xs text-red-600 dark:text-red-400">
+                  <p className="mb-1 text-xs text-destructive dark:text-red-400">
                     {isError && typeof model.status === 'object' && 'Error' in model.status
                       ? (model.status as any).Error
                       : isCorrupted
@@ -479,7 +479,7 @@ export function BuiltInModelManager({
                   </div>
                   <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-gray-800 to-gray-900 dark:from-gray-100 dark:to-gray-200 rounded-full transition-all duration-300"
+                      className="h-full bg-primary dark:from-gray-100 dark:to-gray-200 rounded-full transition-all duration-300"
                       style={{ width: `${progress}%` }}
                     />
                   </div>

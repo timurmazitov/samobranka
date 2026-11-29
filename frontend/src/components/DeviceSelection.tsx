@@ -183,9 +183,9 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
     return (
       <div className="p-4 space-y-4">
         <div className="animate-pulse">
-          <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-1/3 mb-4"></div>
-          <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded mb-3"></div>
-          <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded"></div>
+          <div className="h-4 bg-muted dark:bg-gray-700 rounded w-1/3 mb-4"></div>
+          <div className="h-10 bg-muted dark:bg-gray-700 rounded mb-3"></div>
+          <div className="h-10 bg-muted dark:bg-gray-700 rounded"></div>
         </div>
       </div>
     );
@@ -220,7 +220,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
       </div>
 
       {error && (
-        <div className="p-3 text-sm text-red-700 dark:text-red-200 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-md">
+        <div className="p-3 text-sm text-destructive dark:text-red-200 bg-destructive/10 dark:bg-red-950 border border-destructive/30 dark:border-red-800 rounded-md">
           {error}
         </div>
       )}
@@ -238,7 +238,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
                 <button
                   type="button"
                   aria-label={t('devices.microphoneAria')}
-                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-ring rounded-full"
+                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:focus-visible:ring-ring rounded-full"
                 >
                   <CircleHelp aria-hidden="true" className="h-4 w-4" />
                 </button>
@@ -326,7 +326,7 @@ export function DeviceSelection({ selectedDevices, onDeviceChange, disabled = fa
                 <button
                   type="button"
                   aria-label={t('devices.systemAudioAria')}
-                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:focus-visible:ring-ring rounded-full"
+                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:focus-visible:ring-ring rounded-full"
                 >
                   <CircleHelp aria-hidden="true" className="h-4 w-4" />
                 </button>

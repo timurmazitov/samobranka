@@ -516,7 +516,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                             className="flex items-center justify-between gap-2"
                         >
                             <span>{formatMeetingSpeakerLabel(item)}</span>
-                            {selected && <Check className="h-4 w-4 text-green-600" />}
+                            {selected && <Check className="h-4 w-4 text-success" />}
                         </DropdownMenuItem>
                     );
                 })}
@@ -526,7 +526,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                     className="flex items-center justify-between gap-2"
                 >
                     <span>{t('transcript.noSpeaker')}</span>
-                    {!effectiveSpeaker && <Check className="h-4 w-4 text-green-600" />}
+                    {!effectiveSpeaker && <Check className="h-4 w-4 text-success" />}
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
@@ -567,19 +567,19 @@ const TranscriptSegment = memo(function TranscriptSegment({
 
     return (
         <div id={`segment-${id}`} className="mb-3">
-            <div className="group flex items-start gap-2 rounded-md transition-colors hover:bg-gray-200/70 dark:hover:bg-accent">
+            <div className="group flex items-start gap-2 rounded-md transition-colors hover:bg-accent dark:hover:bg-accent">
                 {canSelect && (
                     <input
                         type="checkbox"
                         checked={!!isSelected}
                         onChange={() => onToggleSelected?.(id)}
                         aria-label={t('transcript.selectSegmentAria')}
-                        className="mt-1.5 h-4 w-4 flex-shrink-0 cursor-pointer accent-indigo-600"
+                        className="mt-1.5 h-4 w-4 flex-shrink-0 cursor-pointer accent-primary"
                     />
                 )}
                 <Tooltip>
                     <TooltipTrigger>
-                        <span className="text-xs text-gray-400 mt-1 flex-shrink-0 min-w-[50px] dark:text-muted-foreground">
+                        <span className="text-xs text-muted-foreground mt-1 flex-shrink-0 min-w-[50px] dark:text-muted-foreground">
                             {formatRecordingTime(timestamp)}
                         </span>
                     </TooltipTrigger>
@@ -624,7 +624,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                     setIsEditing(false);
                                 }
                             }}
-                            className="w-full text-base text-foreground leading-relaxed bg-muted border border-border focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-ring rounded px-2 py-1 resize-none overflow-hidden"
+                            className="w-full text-base text-foreground leading-relaxed bg-muted border border-border focus:outline-none focus:ring-2 focus:ring-ring dark:focus:ring-ring rounded px-2 py-1 resize-none overflow-hidden"
                             autoFocus
                             rows={1}
                         />
@@ -652,7 +652,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                         editingRef.current = true;
                                         setIsEditing(true);
                                     }}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 hover:bg-gray-300 rounded text-muted-foreground dark:hover:bg-accent flex-shrink-0"
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 hover:bg-accent rounded text-muted-foreground dark:hover:bg-accent flex-shrink-0"
                                     title={t('transcript.editTextTooltip')}
                                 >
                                     <svg
@@ -674,7 +674,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                 <button
                                     type="button"
                                     onClick={() => { void handleDelete(); }}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 hover:bg-gray-300 rounded text-muted-foreground dark:hover:bg-accent flex-shrink-0"
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 hover:bg-accent rounded text-muted-foreground dark:hover:bg-accent flex-shrink-0"
                                     title={t('transcript.deleteSegmentTooltip')}
                                     aria-label={t('transcript.deleteSegmentTooltip')}
                                 >
@@ -1029,12 +1029,12 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                     {isRecording ? (
                         <>
                             <div className="flex items-center justify-center mb-3">
-                                <div className={`w-3 h-3 rounded-full ${isPaused ? 'bg-orange-500' : 'bg-blue-500 animate-pulse'}`}></div>
+                                <div className={`w-3 h-3 rounded-full ${isPaused ? 'bg-warning' : 'bg-primary animate-pulse'}`}></div>
                             </div>
                             <p className="text-sm text-muted-foreground">
                                 {isPaused ? t('transcript.recordingPaused') : t('transcript.listeningForSpeech')}
                             </p>
-                            <p className="text-xs mt-1 text-gray-400 dark:text-muted-foreground">
+                            <p className="text-xs mt-1 text-muted-foreground dark:text-muted-foreground">
                                 {isPaused ? t('transcript.pausedHint') : t('transcript.speakHint')}
                             </p>
                         </>
@@ -1110,11 +1110,11 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                         <div ref={loadMoreTriggerRef} className="flex justify-center items-center py-4 mt-2">
                             {isLoadingMore ? (
                                 <div className="flex items-center gap-2 text-muted-foreground">
-                                    <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin dark:border-gray-600 dark:border-t-gray-300" />
+                                    <div className="w-4 h-4 border-2 border-input border-t-muted-foreground rounded-full animate-spin dark:border-gray-600 dark:border-t-gray-300" />
                                     <span className="text-sm">{t('transcript.loadingMore')}</span>
                                 </div>
                             ) : hasMore && totalCount > 0 ? (
-                                <span className="text-sm text-gray-400 dark:text-muted-foreground">
+                                <span className="text-sm text-muted-foreground dark:text-muted-foreground">
                                     {t('transcript.showingOf', { loaded: loadedCount, count: totalCount })}
                                 </span>
                             ) : null}
@@ -1129,7 +1129,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             exit={{ opacity: 0 }}
                             className="flex items-center gap-2 mt-4 text-muted-foreground"
                         >
-                            <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
+                            <div className="w-2 h-2 bg-primary rounded-full animate-pulse"></div>
                             <span className="text-sm">{t('transcript.listening')}</span>
                         </motion.div>
                     )}
@@ -1186,11 +1186,11 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                         <div ref={loadMoreTriggerRef} className="flex justify-center items-center py-4 mt-2">
                             {isLoadingMore ? (
                                 <div className="flex items-center gap-2 text-muted-foreground">
-                                    <div className="w-4 h-4 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin dark:border-gray-600 dark:border-t-gray-300" />
+                                    <div className="w-4 h-4 border-2 border-input border-t-muted-foreground rounded-full animate-spin dark:border-gray-600 dark:border-t-gray-300" />
                                     <span className="text-sm">{t('transcript.loadingMore')}</span>
                                 </div>
                             ) : hasMore && totalCount > 0 ? (
-                                <span className="text-sm text-gray-400 dark:text-muted-foreground">
+                                <span className="text-sm text-muted-foreground dark:text-muted-foreground">
                                     {t('transcript.showingOf', { loaded: loadedCount, count: totalCount })}
                                 </span>
                             ) : null}
@@ -1205,7 +1205,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             exit={{ opacity: 0 }}
                             className="flex items-center gap-2 mt-4 text-muted-foreground"
                         >
-                            <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
+                            <div className="w-2 h-2 bg-primary rounded-full animate-pulse"></div>
                             <span className="text-sm">{t('transcript.listening')}</span>
                         </motion.div>
                     )}

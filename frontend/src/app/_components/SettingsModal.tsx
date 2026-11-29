@@ -95,7 +95,7 @@ export function SettingsModals({
                   </label>
                   <div className="flex space-x-2">
                     <select
-                      className="px-3 py-2 text-sm bg-background border border-input rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-ring focus:border-blue-500 dark:focus:border-[#3994BC]"
+                      className="px-3 py-2 text-sm bg-background border border-input rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-ring dark:focus:ring-ring focus:border-ring dark:focus:border-[#3994BC]"
                       value={modelConfig.provider}
                       onChange={(e) => {
                         const provider = e.target.value as ModelConfig['provider'];
@@ -115,7 +115,7 @@ export function SettingsModals({
                     </select>
 
                     <select
-                      className="flex-1 px-3 py-2 text-sm bg-background border border-input rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-ring focus:border-blue-500 dark:focus:border-[#3994BC]"
+                      className="flex-1 px-3 py-2 text-sm bg-background border border-input rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-ring dark:focus:ring-ring focus:border-ring dark:focus:border-[#3994BC]"
                       value={modelConfig.model}
                       onChange={(e) => setModelConfig((prev: ModelConfig) => ({ ...prev, model: e.target.value }))}
                     >
@@ -131,7 +131,7 @@ export function SettingsModals({
                   <div>
                     <h4 className="text-lg font-bold mb-4">{t('settingsModal.aiModel.availableOllamaModels')}</h4>
                     {error && (
-                      <div className="bg-red-100 dark:bg-red-950 border border-red-400 dark:border-red-800 text-red-700 dark:text-red-200 px-4 py-3 rounded mb-4">
+                      <div className="bg-destructive/10 dark:bg-red-950 border border-destructive/30 dark:border-red-800 text-destructive dark:text-red-200 px-4 py-3 rounded mb-4">
                         {error}
                       </div>
                     )}
@@ -139,7 +139,7 @@ export function SettingsModals({
                       {models.map((model) => (
                         <div
                           key={model.id}
-                          className={`bg-card p-4 rounded-lg shadow cursor-pointer transition-colors ${modelConfig.model === model.name ? 'ring-2 ring-blue-500 dark:ring-[#3994BC] bg-blue-50 dark:bg-[#3994BC26]' : 'hover:bg-muted'
+                          className={`bg-card p-4 rounded-lg shadow cursor-pointer transition-colors ${modelConfig.model === model.name ? 'ring-2 ring-ring dark:ring-[#3994BC] bg-primary/10 dark:bg-[#3994BC26]' : 'hover:bg-muted'
                             }`}
                           onClick={() => setModelConfig((prev: ModelConfig) => ({ ...prev, model: model.name }))}
                         >
@@ -159,7 +159,7 @@ export function SettingsModals({
           <div className="border-t p-6 flex justify-end">
             <button
               onClick={() => onClose('modelSettings')}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 dark:bg-[#297AA0] dark:hover:bg-[#2B7DA3] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:focus:ring-ring"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-md hover:bg-primary/90 dark:bg-[#297AA0] dark:hover:bg-[#2B7DA3] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-ring dark:focus:ring-ring"
             >
               {t('settingsModal.done')}
             </button>
@@ -203,7 +203,7 @@ export function SettingsModals({
                 });
                 onClose('deviceSettings');
               }}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 dark:bg-[#297AA0] dark:hover:bg-[#2B7DA3] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:focus:ring-ring"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-md hover:bg-primary/90 dark:bg-[#297AA0] dark:hover:bg-[#2B7DA3] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-ring dark:focus:ring-ring"
             >
               {t('settingsModal.done')}
             </button>
@@ -238,7 +238,7 @@ export function SettingsModals({
           <div className="mt-6 flex justify-end">
             <button
               onClick={() => onClose('languageSettings')}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 dark:bg-[#297AA0] dark:hover:bg-[#2B7DA3] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:focus:ring-ring"
+              className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-md hover:bg-primary/90 dark:bg-[#297AA0] dark:hover:bg-[#2B7DA3] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-ring dark:focus:ring-ring"
             >
               {t('settingsModal.done')}
             </button>
@@ -286,7 +286,7 @@ export function SettingsModals({
                   onChange={(e) => toggleConfidenceIndicator(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-input peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-300 dark:peer-focus:ring-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-background dark:after:bg-white after:border-input after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600 dark:peer-checked:bg-[#297AA0]"></div>
+                <div className="w-11 h-6 bg-input peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-ring dark:peer-focus:ring-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-background dark:after:bg-white after:border-input after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary dark:peer-checked:bg-[#297AA0]"></div>
               </label>
               <div>
                 <p className="text-sm font-medium text-foreground">{t('settingsModal.confidence.title')}</p>
@@ -296,7 +296,7 @@ export function SettingsModals({
 
             <button
               onClick={() => onClose('modelSelector')}
-              className="px-4 py-2 text-sm font-medium text-foreground bg-muted rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
+              className="px-4 py-2 text-sm font-medium text-foreground bg-muted rounded-md hover:bg-accent dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-ring"
             >
               {messages.modelSelector ? t('common.cancel') : t('settingsModal.done')}
             </button>
@@ -308,13 +308,13 @@ export function SettingsModals({
     {/* Error Alert Modal */}
     {modals.errorAlert && (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-        <Alert className="max-w-md mx-4 border-red-200 dark:border-red-800 bg-card shadow-xl">
-          <AlertTitle className="text-red-800 dark:text-red-200">{t('settingsModal.errorAlert.title')}</AlertTitle>
-          <AlertDescription className="text-red-700 dark:text-red-300">
+        <Alert className="max-w-md mx-4 border-destructive/30 dark:border-red-800 bg-card shadow-xl">
+          <AlertTitle className="text-destructive dark:text-red-200">{t('settingsModal.errorAlert.title')}</AlertTitle>
+          <AlertDescription className="text-destructive dark:text-red-300">
             {messages.errorAlert}
             <button
               onClick={() => onClose('errorAlert')}
-              className="ml-2 text-red-600 hover:text-red-800 dark:text-red-300 dark:hover:text-red-200 underline"
+              className="ml-2 text-destructive hover:text-destructive/80 dark:text-red-300 dark:hover:text-red-200 underline"
             >
               {t('settingsModal.dismiss')}
             </button>
@@ -326,13 +326,13 @@ export function SettingsModals({
     {/* Chunk Drop Warning Modal */}
     {modals.chunkDropWarning && (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-        <Alert className="max-w-lg mx-4 border-yellow-200 dark:border-yellow-800 bg-card shadow-xl">
-          <AlertTitle className="text-yellow-800 dark:text-yellow-200">{t('settingsModal.chunkDropWarning.title')}</AlertTitle>
-          <AlertDescription className="text-yellow-700 dark:text-yellow-300">
+        <Alert className="max-w-lg mx-4 border-warning/40 dark:border-yellow-800 bg-card shadow-xl">
+          <AlertTitle className="text-warning dark:text-yellow-200">{t('settingsModal.chunkDropWarning.title')}</AlertTitle>
+          <AlertDescription className="text-warning dark:text-yellow-300">
             {messages.chunkDropWarning}
             <button
               onClick={() => onClose('chunkDropWarning')}
-              className="ml-2 text-yellow-600 hover:text-yellow-800 dark:text-yellow-300 dark:hover:text-yellow-200 underline"
+              className="ml-2 text-warning hover:text-warning/80 dark:text-yellow-300 dark:hover:text-yellow-200 underline"
             >
               {t('settingsModal.dismiss')}
             </button>

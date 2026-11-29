@@ -16,14 +16,14 @@ export default function FeedbackLink({ isCollapsed }: { isCollapsed: boolean }) 
       replace={pathname === '/settings'}
       aria-label={t('nav.feedback')}
       aria-current={isActive ? 'page' : undefined}
-      className={`flex items-center justify-center rounded-lg transition-colors active:bg-gray-300 dark:active:bg-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+      className={`flex items-center justify-center rounded-lg transition-colors active:bg-accent dark:active:bg-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
         isCollapsed
           ? 'p-2'
           : 'w-full px-3 py-1.5 mt-1 mb-2 text-sm font-medium shadow-sm'
       } ${
         isCollapsed
           ? `text-muted-foreground ${isActive ? 'bg-muted' : 'hover:bg-muted'}`
-          : 'bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600'
+          : 'bg-secondary text-secondary-foreground hover:bg-accent dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600'
       }`}
     >
       <MessagesSquare aria-hidden="true" className={isCollapsed ? 'w-5 h-5' : 'w-4 h-4'} />

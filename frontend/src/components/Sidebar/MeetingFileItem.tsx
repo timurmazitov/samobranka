@@ -88,8 +88,8 @@ export function MeetingFileItem({
             <File className="w-3.5 h-3.5 text-muted-foreground" />
           </div>
         ) : (
-          <div className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full mr-2 bg-blue-100 dark:bg-[#3994BC1A]">
-            <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-[#48A0C7]" />
+          <div className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full mr-2 bg-primary/10 dark:bg-[#3994BC1A]">
+            <Plus className="w-3.5 h-3.5 text-primary dark:text-[#48A0C7]" />
           </div>
         )}
         <span className="flex-1 line-clamp-2">{title}</span>
@@ -101,7 +101,7 @@ export function MeetingFileItem({
                   event.stopPropagation();
                   onEdit();
                 }}
-                className="hover:text-blue-600 p-1 rounded-md hover:bg-blue-50 dark:hover:text-blue-400 dark:hover:bg-blue-950/60 flex-shrink-0"
+                className="hover:text-primary p-1 rounded-md hover:bg-primary/10 dark:hover:text-blue-400 dark:hover:bg-blue-950/60 flex-shrink-0"
                 aria-label={t('sidebar.editMeetingAria')}
               >
                 <Pencil className="w-4 h-4" />
@@ -113,7 +113,7 @@ export function MeetingFileItem({
                   event.stopPropagation();
                   onDelete();
                 }}
-                className="hover:text-red-600 p-1 rounded-md hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-950/60 flex-shrink-0"
+                className="hover:text-destructive p-1 rounded-md hover:bg-destructive/10 dark:hover:text-red-400 dark:hover:bg-red-950/60 flex-shrink-0"
                 aria-label={t('sidebar.deleteMeetingAria')}
               >
                 <Trash2 className="w-4 h-4" />

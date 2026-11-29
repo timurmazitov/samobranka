@@ -353,9 +353,9 @@ export function AudioCppModelManager({
 
   if (error) {
     return (
-      <div className={`bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-4 ${className}`}>
-        <p className="text-sm text-red-800 dark:text-red-200">{t('models.audioCpp.failedToLoadModels')}</p>
-        <p className="text-xs text-red-600 dark:text-red-300 mt-1">{error}</p>
+      <div className={`bg-destructive/10 dark:bg-red-950 border border-destructive/30 dark:border-red-800 rounded-lg p-4 ${className}`}>
+        <p className="text-sm text-destructive dark:text-red-200">{t('models.audioCpp.failedToLoadModels')}</p>
+        <p className="text-xs text-destructive dark:text-red-300 mt-1">{error}</p>
       </div>
     );
   }
@@ -437,7 +437,7 @@ function AudioCppModelCard({
       onMouseLeave={() => setIsHovered(false)}
       className={`relative rounded-lg border-2 bg-card transition-all ${
         available
-          ? 'border-green-200 dark:border-green-800'
+          ? 'border-success/30 dark:border-green-800'
           : 'border-border'
       }`}
       data-testid={`audiocpp-model-${model.name}`}
@@ -466,15 +466,15 @@ function AudioCppModelCard({
           <div className="flex shrink-0 items-center gap-2">
             {available && !isCancelling && (
               <>
-                <div className="flex items-center gap-1.5 text-green-600 dark:text-green-400">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                <div className="flex items-center gap-1.5 text-success dark:text-green-400">
+                  <div className="w-2 h-2 bg-success rounded-full"></div>
                   <span className="text-xs font-medium">{t('models.common.ready')}</span>
                 </div>
                 {isHovered && (
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onDelete(); }}
-                      className="text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors p-1"
+                      className="text-muted-foreground hover:text-destructive dark:hover:text-red-400 transition-colors p-1"
                       title={t('models.common.deleteModelTitle')}
                       aria-label={t('models.common.deleteModelAria', { name: model.display_name })}
                     >
@@ -490,7 +490,7 @@ function AudioCppModelCard({
               <button
                 type="button"
                 onClick={(event) => { event.stopPropagation(); onDownload(); }}
-                className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors"
+                className="bg-primary text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
               >
                 {isError ? t('models.common.retry') : t('models.common.download')}
               </button>
@@ -501,14 +501,14 @@ function AudioCppModelCard({
                 <button
                   type="button"
                   onClick={(event) => { event.stopPropagation(); onDelete(); }}
-                  className="bg-orange-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-orange-700 transition-colors"
+                  className="bg-warning text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-warning/90 transition-colors"
                 >
                   {t('common.delete')}
                 </button>
                 <button
                   type="button"
                   onClick={(event) => { event.stopPropagation(); onDownload(); }}
-                  className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors"
+                  className="bg-primary text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
                 >
                   {t('models.common.reDownload')}
                 </button>
@@ -521,11 +521,11 @@ function AudioCppModelCard({
           <div className="mt-3 pt-3 border-t border-border">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">
+                <span className="text-sm font-medium text-primary dark:text-[#48A0C7]">
                   {isCancelling ? t('models.common.cancelling') : t('models.common.downloading')}
                 </span>
                 {!isCancelling && (
-                  <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">{Math.round(progress)}%</span>
+                  <span className="text-sm font-semibold text-primary dark:text-[#48A0C7]">{Math.round(progress)}%</span>
                 )}
               </div>
               {isCancelling ? (
@@ -534,7 +534,7 @@ function AudioCppModelCard({
                 <button
                   type="button"
                   onClick={(event) => { event.stopPropagation(); onCancel(); }}
-                  className="text-xs text-muted-foreground hover:text-red-600 dark:hover:text-red-400 font-medium transition-colors px-2 py-1 rounded hover:bg-red-50 dark:hover:bg-red-950"
+                  className="text-xs text-muted-foreground hover:text-destructive dark:hover:text-red-400 font-medium transition-colors px-2 py-1 rounded hover:bg-destructive/10 dark:hover:bg-red-950"
                   title={t('models.common.cancelDownloadTitle')}
                 >
                   {t('common.cancel')}
@@ -543,7 +543,7 @@ function AudioCppModelCard({
             </div>
             <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300 ease-out"
+                className="h-full bg-primary rounded-full transition-all duration-300 ease-out"
                 style={{ width: `${progress}%` }}
               />
             </div>

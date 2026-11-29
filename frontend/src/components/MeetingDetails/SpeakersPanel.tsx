@@ -180,7 +180,7 @@ function SpeakerNamePicker({
                 );
               })}
               {directoryError && (
-                <div className="px-2 py-2 text-xs text-red-600 dark:text-red-500">{directoryError}</div>
+                <div className="px-2 py-2 text-xs text-destructive dark:text-red-500">{directoryError}</div>
               )}
               {matches.length === 0 && !canCreate && !directoryError && (
                 <div className="py-4 text-center text-sm text-muted-foreground">
@@ -640,7 +640,7 @@ export function SpeakersPanel({
           {passState && passState.phase === 'failed' && (
             <div
               data-testid="diarization-pass-error"
-              className="flex flex-col items-center justify-center gap-2 py-3 text-center text-sm text-red-600 dark:text-red-500"
+              className="flex flex-col items-center justify-center gap-2 py-3 text-center text-sm text-destructive dark:text-red-500"
             >
               <span className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -666,7 +666,7 @@ export function SpeakersPanel({
               {t('speakers.loading')}
             </div>
           ) : loadError ? (
-            <div className="py-6 text-center text-sm text-red-600 dark:text-red-500">{loadError}</div>
+            <div className="py-6 text-center text-sm text-destructive dark:text-red-500">{loadError}</div>
           ) : speakers.length === 0 ? (
             <div className="space-y-3 py-6 text-center">
               {/* Availability speaks before the button does: an absent model
@@ -718,7 +718,7 @@ export function SpeakersPanel({
               {diarizationReason && (
                 <p
                   data-testid="diarization-reason"
-                  className="text-sm text-red-600 dark:text-red-500"
+                  className="text-sm text-destructive dark:text-red-500"
                 >
                   {diarizationReason}
                 </p>
@@ -748,7 +748,7 @@ export function SpeakersPanel({
                     onValueChange={(name) => setRowValue(row.label, name)}
                   />
                   {rowErrors[row.label] && (
-                    <p className="text-xs text-red-600 dark:text-red-500">{rowErrors[row.label]}</p>
+                    <p className="text-xs text-destructive dark:text-red-500">{rowErrors[row.label]}</p>
                   )}
                 </li>
               ))}
@@ -756,7 +756,7 @@ export function SpeakersPanel({
           )}
         </div>
 
-        {panelError && <p className="text-sm text-red-600 dark:text-red-500">{panelError}</p>}
+        {panelError && <p className="text-sm text-destructive dark:text-red-500">{panelError}</p>}
 
         <SheetFooter className="gap-2">
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSaving}>

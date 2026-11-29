@@ -1109,7 +1109,7 @@ export function ModelSettingsModal({
                     variant="ghost"
                     size="icon"
                     onClick={() => setIsApiKeyLocked(!isApiKeyLocked)}
-                    className={isLockButtonVibrating ? 'animate-vibrate text-red-500' : ''}
+                    className={isLockButtonVibrating ? 'animate-vibrate text-destructive' : ''}
                     title={isApiKeyLocked ? t('models.common.unlockToEdit') : t('models.common.lockToPreventEditing')}
                   >
                     {isApiKeyLocked ? <Lock /> : <Unlock />}
@@ -1163,14 +1163,14 @@ export function ModelSettingsModal({
                       placeholder="http://localhost:11434"
                       className={cn(
                         "pr-10",
-                        endpointValidationState === 'invalid' && "border-red-500"
+                        endpointValidationState === 'invalid' && "border-destructive"
                       )}
                     />
                     {endpointValidationState === 'valid' && (
-                      <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-green-500" />
+                      <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-success" />
                     )}
                     {endpointValidationState === 'invalid' && (
-                      <XCircle className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-red-500" />
+                      <XCircle className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-destructive" />
                     )}
                   </div>
                   <Button
@@ -1195,8 +1195,8 @@ export function ModelSettingsModal({
                   </Button>
                 </div>
                 {ollamaEndpointChanged && !error && (
-                  <Alert className="mt-3 border-yellow-500 bg-yellow-50 dark:bg-yellow-950">
-                    <AlertDescription className="text-yellow-800 dark:text-yellow-200">
+                  <Alert className="mt-3 border-warning/40 bg-warning/10 dark:bg-yellow-950">
+                    <AlertDescription className="text-warning dark:text-yellow-200">
                       {t('settingsSummary.model.endpointChangedFetch')}
                     </AlertDescription>
                   </Alert>
@@ -1239,8 +1239,8 @@ export function ModelSettingsModal({
                 {ollamaNotInstalled ? (
                   /* Show Ollama download link when not installed */
                   <div className="space-y-4">
-                    <Alert className="border-orange-500 bg-orange-50 dark:bg-orange-950">
-                      <AlertDescription className="text-orange-800 dark:text-orange-200">
+                    <Alert className="border-warning/40 bg-warning/10 dark:bg-orange-950">
+                      <AlertDescription className="text-warning dark:text-orange-200">
                         {t('settingsSummary.model.ollamaNotInstalledDescription')}
                       </AlertDescription>
                     </Alert>
@@ -1248,7 +1248,7 @@ export function ModelSettingsModal({
                       variant="default"
                       size="sm"
                       onClick={openOllamaDownload}
-                      className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                      className="w-full bg-primary hover:bg-primary/90 text-white"
                     >
                       <ExternalLink className="mr-2 h-4 w-4" />
                       {t('settingsSummary.model.downloadOllama')}
@@ -1293,14 +1293,14 @@ export function ModelSettingsModal({
                         {isDownloading('gemma3:1b') && getProgress('gemma3:1b') !== undefined && (
                           <div className="bg-card rounded-md border p-3">
                             <div className="flex items-center justify-between mb-2">
-                              <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">{t('settingsSummary.model.downloadingLabel', { model: 'gemma3:1b' })}</span>
-                              <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">
+                              <span className="text-sm font-medium text-primary dark:text-[#48A0C7]">{t('settingsSummary.model.downloadingLabel', { model: 'gemma3:1b' })}</span>
+                              <span className="text-sm font-semibold text-primary dark:text-[#48A0C7]">
                                 {Math.round(getProgress('gemma3:1b')!)}%
                               </span>
                             </div>
                             <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
                               <div
-                                className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300"
+                                className="h-full bg-primary rounded-full transition-all duration-300"
                                 style={{ width: `${getProgress('gemma3:1b')}%` }}
                               />
                             </div>
@@ -1331,7 +1331,7 @@ export function ModelSettingsModal({
                           className={cn(
                             'bg-card p-2 m-0 rounded-md border transition-colors',
                             modelConfig.model === model.name
-                              ? 'ring-1 ring-blue-500 dark:ring-[#3994BC] border-blue-500 dark:border-[#3994BC] background-blue-100'
+                              ? 'ring-1 ring-ring dark:ring-[#3994BC] border-primary dark:border-[#3994BC] bg-primary/10'
                               : 'hover:bg-muted/50',
                             !modelIsDownloading && 'cursor-pointer'
                           )}
@@ -1351,12 +1351,12 @@ export function ModelSettingsModal({
                           {modelIsDownloading && progress !== undefined && (
                             <div className="mt-3 pt-3 border-t border-border">
                               <div className="flex items-center justify-between mb-2">
-                                <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">{t('models.common.downloading')}</span>
-                                <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">{Math.round(progress)}%</span>
+                                <span className="text-sm font-medium text-primary dark:text-[#48A0C7]">{t('models.common.downloading')}</span>
+                                <span className="text-sm font-semibold text-primary dark:text-[#48A0C7]">{Math.round(progress)}%</span>
                               </div>
                               <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
                                 <div
-                                  className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300"
+                                  className="h-full bg-primary rounded-full transition-all duration-300"
                                   style={{ width: `${progress}%` }}
                                 />
                               </div>
@@ -1408,8 +1408,8 @@ export function ModelSettingsModal({
       <div className="mt-6 flex justify-end">
         <Button
           className={cn(
-            'px-4 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:focus:ring-ring',
-            isDoneDisabled ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
+            'px-4 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-ring dark:focus:ring-ring',
+            isDoneDisabled ? 'bg-muted cursor-not-allowed' : 'bg-primary hover:bg-primary/90'
           )}
           onClick={handleSave}
           disabled={isDoneDisabled}

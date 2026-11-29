@@ -77,32 +77,46 @@
 }
 
 @layer base {
+  /* Light palette: VS Code "2026 Light"
+   * (github.com/microsoft/vscode extensions/theme-defaults/themes/2026-light.json),
+   * hex values converted to HSL triplets. Surfaces: editor/surface #FFFFFF,
+   * sidebar/menus/widgets #FAFAFD, inset #F0F0F3. Accent is the reference
+   * blue #0069CC (buttons, links, focus ring). Statuses: error #AD0707,
+   * warning #B69500, success #587C0C. Alpha tokens of the reference are
+   * flattened to solid approximations: hover #00000014-on-white -> #EAEAEA,
+   * input border #D8D8D866 -> #D8D8D8. */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
+    --background: 0 0% 100%; /* #FFFFFF */
+    --foreground: 0 0% 12.5%; /* #202020 */
+    --card: 0 0% 100%; /* #FFFFFF */
+    --card-foreground: 0 0% 12.5%;
+    --popover: 240 42.9% 98.6%; /* #FAFAFD */
+    --popover-foreground: 0 0% 12.5%;
+    --primary: 209.1 100% 40%; /* #0069CC */
+    --primary-foreground: 0 0% 100%; /* #FFFFFF */
+    --secondary: 0 0% 91.8%; /* #EAEAEA */
+    --secondary-foreground: 0 0% 12.5%;
+    --muted: 240 11.1% 94.7%; /* #F0F0F3 */
+    --muted-foreground: 0 0% 37.6%; /* #606060 */
+    --accent: 0 0% 91.8%; /* #EAEAEA */
+    --accent-foreground: 0 0% 12.5%;
+    --destructive: 0 92.2% 35.3%; /* #AD0707 */
+    --destructive-foreground: 0 0% 100%; /* #FFFFFF */
+    --success: 79.3 82.4% 26.7%; /* #587C0C */
+    --success-foreground: 0 0% 100%; /* #FFFFFF */
+    --warning: 49.1 100% 35.7%; /* #B69500 */
+    --warning-foreground: 0 0% 100%; /* #FFFFFF */
+    --border: 210 3.8% 89.8%; /* #E4E5E6 */
+    --input: 0 0% 84.7%; /* #D8D8D8 */
+    --ring: 209.1 100% 40%; /* #0069CC */
+    --sidebar: 240 42.9% 98.6%; /* #FAFAFD */
+    --sidebar-foreground: 0 0% 12.5%;
     --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --chart-1: 222.7 100% 55.1%; /* #1A5CFF */
+    --chart-2: 117.2 45.3% 37.3%; /* #388A34 */
+    --chart-3: 35.9 81% 45.3%; /* #D18616 */
+    --chart-4: 0 92.2% 35.3%; /* #AD0707 */
+    --chart-5: 273.9 52.4% 37.1%; /* #652D90 */
   }
 
   /* Dark palette: VS Code "Dark Modern 2026"
@@ -132,6 +146,15 @@
     --border: 210 2.3% 16.9%; /* #2A2B2C */
     --input: 200 2.9% 20.6%; /* #333536 */
     --ring: 198.3 53.5% 48%; /* #3994BC */
+    /* Status/sidebar tokens added for the light re-skin; values match what
+     * dark components already used (green-500/yellow-500, card surface), so
+     * the dark theme renders exactly as before. */
+    --success: 142.1 70.6% 45.3%; /* #22C55E */
+    --success-foreground: 0 0% 100%;
+    --warning: 47.9 95.8% 53.1%; /* #EAB308 */
+    --warning-foreground: 0 0% 100%;
+    --sidebar: 210 3.8% 10.2%; /* #191A1B */
+    --sidebar-foreground: 0 0% 74.9%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
@@ -172,19 +195,21 @@
     background: transparent;
   }
 
+  /* Light scrollbar: the 2026 Light reference slider color (#646464) at its
+   * alpha steps (75% normal, 82% hover). */
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #d1d5db;
+    background: #646464c0;
     border-radius: 3px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #9ca3af;
+    background: #646464d0;
   }
 
   /* Firefox scrollbar */
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: #d1d5db transparent;
+    scrollbar-color: #646464c0 transparent;
   }
 
   /* Dark scrollbar pairs: the reference theme's slider color (#838485) at
@@ -236,14 +261,37 @@
 }
 
 /* BlockNote's bundled shadcn stylesheet re-declares the shadcn token set on
- * `.bn-shadcn.dark` with its own slate values (background #020817). Those
- * element-level declarations beat the app tokens the editor would otherwise
- * inherit from `html.dark`, which is why the editor used to render dark-blue
- * controls on the app's neutral background. Re-point every token BlockNote
- * declares at the app's own values via `inherit`. The block must stay
- * unlayered: BlockNote's stylesheet is unlayered, and unlayered CSS beats
- * `@layer base` regardless of specificity. Dark mode only — the light
- * palettes already match closely enough. */
+ * `.bn-shadcn` (slate values) and `.bn-shadcn.dark` (background #020817).
+ * Those element-level declarations beat the app tokens the editor would
+ * otherwise inherit from `:root`/`html.dark`, which is why the editor used to
+ * render slate/dark-blue controls instead of the app's palette. Re-point
+ * every token BlockNote declares at the app's own values via `inherit`, in
+ * both color schemes (BlockNoteView tags its container with the resolved
+ * `light`/`dark` class). The blocks must stay unlayered: BlockNote's
+ * stylesheet is unlayered, and unlayered CSS beats `@layer base` regardless
+ * of specificity. */
+.bn-shadcn.light {
+  --background: inherit;
+  --foreground: inherit;
+  --card: inherit;
+  --card-foreground: inherit;
+  --popover: inherit;
+  --popover-foreground: inherit;
+  --primary: inherit;
+  --primary-foreground: inherit;
+  --secondary: inherit;
+  --secondary-foreground: inherit;
+  --muted: inherit;
+  --muted-foreground: inherit;
+  --accent: inherit;
+  --accent-foreground: inherit;
+  --destructive: inherit;
+  --destructive-foreground: inherit;
+  --border: inherit;
+  --input: inherit;
+  --ring: inherit;
+}
+
 .dark .bn-shadcn.dark {
   --background: inherit;
   --foreground: inherit;

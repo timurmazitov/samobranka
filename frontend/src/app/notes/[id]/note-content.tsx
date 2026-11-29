@@ -54,7 +54,7 @@ export function NoteContent({ note }: NoteContentProps) {
 
         <div className="flex gap-2 mt-4">
           {note.tags.map((tag) => (
-            <div key={tag} className="flex items-center gap-1 bg-blue-100 dark:bg-[#3994BC26] text-blue-800 dark:text-[#48A0C7] px-2 py-1 rounded-full text-sm">
+            <div key={tag} className="flex items-center gap-1 bg-primary/10 dark:bg-[#3994BC26] text-primary dark:text-[#48A0C7] px-2 py-1 rounded-full text-sm">
               <Tag className="w-3 h-3" />
               {tag}
             </div>
@@ -62,7 +62,7 @@ export function NoteContent({ note }: NoteContentProps) {
         </div>
       </div>
 
-      <div className="prose prose-blue max-w-none">
+      <div className="prose max-w-none [--tw-prose-links:hsl(var(--primary))]">
         <div dangerouslySetInnerHTML={{ __html: note.content.split('\n').map(line => {
           if (line.startsWith('# ')) {
             return `<h1>${line.slice(2)}</h1>`;

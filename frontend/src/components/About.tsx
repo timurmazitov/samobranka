@@ -88,7 +88,7 @@ export function About() {
                         )}
                     </Button>
                     {updateInfo?.available && (
-                        <div className="mt-2 text-xs text-blue-600 dark:text-[#48A0C7]">
+                        <div className="mt-2 text-xs text-primary dark:text-[#48A0C7]">
                             {t('updates.availableShort', { version: updateInfo.version })}
                         </div>
                     )}

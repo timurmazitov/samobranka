@@ -34,7 +34,7 @@ export function EmptyStateSummary({
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="flex flex-col items-center justify-center h-full p-8 text-center"
     >
-      <FileQuestion className="w-16 h-16 text-gray-300 dark:text-gray-600 mb-4" />
+      <FileQuestion className="w-16 h-16 text-muted-foreground dark:text-gray-600 mb-4" />
       <h3 className="text-lg font-semibold text-foreground mb-2">
         {t('summary.emptyState.title')}
       </h3>
@@ -43,7 +43,7 @@ export function EmptyStateSummary({
       </p>
 
       {error && (
-        <p role="alert" className="mb-4 max-w-md rounded-md bg-red-50 dark:bg-red-950 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="mb-4 max-w-md rounded-md bg-destructive/10 dark:bg-red-950 px-3 py-2 text-sm text-destructive dark:text-red-400">
           {error}
         </p>
       )}
@@ -71,7 +71,7 @@ export function EmptyStateSummary({
       </TooltipProvider>
 
       {!hasModel && (
-        <p className="text-xs text-amber-600 mt-3">
+        <p className="text-xs text-warning mt-3">
           {t('summary.emptyState.selectModelHint')}
         </p>
       )}

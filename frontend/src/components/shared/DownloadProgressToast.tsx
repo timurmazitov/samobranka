@@ -69,12 +69,12 @@ function DownloadToastContent({
     <div className="flex items-center gap-3 w-full max-w-sm bg-card rounded-lg shadow-lg border border-border p-3 relative">
 
       {/* Icon */}
-      <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${isComplete ? 'bg-green-100 dark:bg-green-950' : hasError ? 'bg-red-100 dark:bg-red-950' : isCancelled ? 'bg-gray-100 dark:bg-muted' : 'bg-gray-100 dark:bg-muted'
+      <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${isComplete ? 'bg-success/15 dark:bg-green-950' : hasError ? 'bg-destructive/10 dark:bg-red-950' : isCancelled ? 'bg-muted dark:bg-muted' : 'bg-muted dark:bg-muted'
         }`}>
         {isComplete ? (
-          <Check className="w-4 h-4 text-green-600" />
+          <Check className="w-4 h-4 text-success" />
         ) : hasError ? (
-          <X className="w-4 h-4 text-red-600" />
+          <X className="w-4 h-4 text-destructive" />
         ) : isCancelled ? (
           <X className="w-4 h-4 text-muted-foreground" />
         ) : (
@@ -91,9 +91,9 @@ function DownloadToastContent({
         </div>
 
         {hasError ? (
-          <p className="text-xs text-red-600">{download.error || t('modelDownload.failed')}</p>
+          <p className="text-xs text-destructive">{download.error || t('modelDownload.failed')}</p>
         ) : isComplete ? (
-          <p className="text-xs text-green-600">{t('modelDownload.complete')}</p>
+          <p className="text-xs text-success">{t('modelDownload.complete')}</p>
         ) : isCancelled ? (
           <p className="text-xs text-muted-foreground">{t('modelDownload.cancelled')}</p>
         ) : (
@@ -101,7 +101,7 @@ function DownloadToastContent({
             {/* Progress bar */}
             <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden mb-1.5">
               <div
-                className="h-full bg-gray-900 dark:bg-gray-100 rounded-full transition-all duration-300"
+                className="h-full bg-primary dark:bg-gray-100 rounded-full transition-all duration-300"
                 style={{ width: `${download.progress}%` }}
               />
             </div>

@@ -512,17 +512,17 @@ export function RetranscribeDialog({
           <DialogTitle className="flex items-center gap-2">
             {inProgress ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
                 {t('retranscribe.titleProcessing')}
               </>
             ) : error ? (
               <>
-                <AlertCircle className="h-5 w-5 text-red-600" />
+                <AlertCircle className="h-5 w-5 text-destructive" />
                 {t('retranscribe.titleFailed')}
               </>
             ) : (
               <>
-                <RefreshCw className="h-5 w-5 text-blue-600" />
+                <RefreshCw className="h-5 w-5 text-primary" />
                 {t('retranscribe.title')}
               </>
             )}
@@ -579,9 +579,9 @@ export function RetranscribeDialog({
           {showBar && (
             <div className="space-y-2">
               <div className="relative">
-                <div className="w-full bg-gray-200 rounded-full h-3 dark:bg-secondary">
+                <div className="w-full bg-muted rounded-full h-3 dark:bg-secondary">
                   <div
-                    className="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-out"
+                    className="bg-primary h-3 rounded-full transition-all duration-300 ease-out"
                     style={{ width: `${Math.min(barPercent, 100)}%` }}
                   />
                 </div>
@@ -602,8 +602,8 @@ export function RetranscribeDialog({
           )}
 
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3 dark:bg-red-950/50 dark:border-red-900">
-              <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
+            <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-3 dark:bg-red-950/50 dark:border-red-900">
+              <p className="text-sm text-destructive dark:text-red-300">{error}</p>
             </div>
           )}
         </div>
@@ -616,7 +616,7 @@ export function RetranscribeDialog({
               </Button>
               <Button
                 onClick={handleStartRetranscription}
-                className="bg-blue-600 hover:bg-blue-700 text-white"
+                className="bg-primary hover:bg-primary/90 text-white"
                 disabled={!meetingFolderPath}
               >
                 <RefreshCw className="h-4 w-4 mr-2" />
@@ -638,7 +638,7 @@ export function RetranscribeDialog({
             </Button>
           )}
           {isComplete && (
-            <Button onClick={() => onOpenChange(false)} className="bg-blue-600 hover:bg-blue-700 text-white">
+            <Button onClick={() => onOpenChange(false)} className="bg-primary hover:bg-primary/90 text-white">
               <CheckCircle2 className="h-4 w-4 mr-2" />
               {t('retranscribe.actions.done')}
             </Button>

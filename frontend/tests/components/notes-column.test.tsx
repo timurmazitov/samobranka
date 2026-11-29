@@ -254,7 +254,7 @@ test('the clicked row becomes the highlighted active meeting', async () => {
 
   const active = view.root.findAll(
     (node) => typeof node.props.className === 'string'
-      && node.props.className.includes('bg-blue-100')
+      && node.props.className.includes('bg-primary/10')
       && textOf(node).includes('Planning call'),
   );
   expect(active.length).toBeGreaterThanOrEqual(1);

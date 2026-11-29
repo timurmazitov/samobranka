@@ -33,7 +33,7 @@ export function WelcomeStep() {
     >
       <div className="flex flex-col items-center space-y-10">
         {/* Divider */}
-        <div className="w-16 h-px bg-gray-300 dark:bg-gray-700" />
+        <div className="w-16 h-px bg-border dark:bg-gray-700" />
 
         {/* Features Card */}
         <div className="w-full max-w-md bg-card rounded-lg border border-border shadow-sm p-6 space-y-4">
@@ -43,10 +43,10 @@ export function WelcomeStep() {
               <div key={index} className="flex items-start gap-3">
                 <div className="flex-shrink-0 mt-0.5">
                   <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center">
-                    <Icon className="w-3 h-3 text-gray-700 dark:text-gray-100" />
+                    <Icon className="w-3 h-3 text-foreground dark:text-gray-100" />
                   </div>
                 </div>
-                <p className="text-sm text-gray-700 dark:text-gray-100 leading-relaxed">{feature.title}</p>
+                <p className="text-sm text-foreground dark:text-gray-100 leading-relaxed">{feature.title}</p>
               </div>
             );
           })}
@@ -56,7 +56,7 @@ export function WelcomeStep() {
         <div className="w-full max-w-xs space-y-3">
           <Button
             onClick={goNext}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900"
+            className="w-full h-11 bg-primary hover:bg-primary/90 text-primary-foreground dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900"
           >
             {t('onboarding.welcome.getStarted')}
           </Button>

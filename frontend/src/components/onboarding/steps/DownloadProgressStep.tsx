@@ -91,15 +91,15 @@ function DownloadCard({
             <span className="text-sm text-muted-foreground">{t('onboarding.downloads.waiting')}</span>
           )}
           {state.status === 'downloading' && (
-            <Loader2 className="w-5 h-5 text-gray-700 animate-spin dark:text-gray-300" />
+            <Loader2 className="w-5 h-5 text-muted-foreground animate-spin dark:text-gray-300" />
           )}
           {state.status === 'completed' && (
-            <div className="w-6 h-6 rounded-full bg-green-100 dark:bg-green-950 flex items-center justify-center">
-              <Check className="w-4 h-4 text-green-600" />
+            <div className="w-6 h-6 rounded-full bg-success/15 dark:bg-green-950 flex items-center justify-center">
+              <Check className="w-4 h-4 text-success" />
             </div>
           )}
           {state.status === 'error' && (
-            <span className="text-sm text-red-500">{t('onboarding.downloads.failed')}</span>
+            <span className="text-sm text-destructive">{t('onboarding.downloads.failed')}</span>
           )}
           {state.status === 'cancelled' && (
             <span className="text-sm text-muted-foreground">{t('onboarding.downloads.cancelled')}</span>
@@ -112,7 +112,7 @@ function DownloadCard({
         <div className="space-y-2">
           <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-gray-700 to-gray-900 dark:from-gray-100 dark:to-gray-200 rounded-full transition-all duration-300"
+              className="h-full bg-primary dark:from-gray-100 dark:to-gray-200 rounded-full transition-all duration-300"
               style={{ width: `${state.progress.percent}%` }}
             />
           </div>
@@ -140,17 +140,17 @@ function DownloadCard({
       )}
 
       {(state.status === 'error' || state.status === 'cancelled') && (
-        <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-md dark:bg-red-950/50 dark:border-red-900">
-          <p className="text-sm text-red-600 font-medium">
+        <div className="mt-2 p-3 bg-destructive/10 border border-destructive/30 rounded-md dark:bg-red-950/50 dark:border-red-900">
+          <p className="text-sm text-destructive font-medium">
             {state.status === 'cancelled'
               ? t('onboarding.downloads.cancelledTitle')
               : t('onboarding.downloads.errorTitle')}
           </p>
-          {state.error && <p className="text-xs text-red-500 mt-1">{state.error}</p>}
+          {state.error && <p className="text-xs text-destructive mt-1">{state.error}</p>}
           {onRetry && (
             <button
               onClick={onRetry}
-              className="mt-3 w-full h-9 px-4 bg-gray-900 hover:bg-gray-800 text-white dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900 text-sm font-medium rounded-md transition-colors flex items-center justify-center gap-2"
+              className="mt-3 w-full h-9 px-4 bg-primary hover:bg-primary/90 text-primary-foreground dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900 text-sm font-medium rounded-md transition-colors flex items-center justify-center gap-2"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -605,13 +605,13 @@ export function DownloadProgressStep() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.3, ease: 'easeOut' }}
-              className="w-full max-w-lg bg-muted rounded-lg p-4 text-sm text-gray-800 dark:text-gray-100"
+              className="w-full max-w-lg bg-muted rounded-lg p-4 text-sm text-foreground dark:text-gray-100"
             >
               <div className="flex items-start gap-3">
                 <Download className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
                 <div>
                   <p className="font-medium">{t('onboarding.downloads.backgroundNotice.title')}</p>
-                  <p className="text-gray-700 mt-1 dark:text-gray-300">
+                  <p className="text-foreground mt-1 dark:text-gray-300">
                     {t('onboarding.downloads.backgroundNotice.description')}
                   </p>
                 </div>
@@ -625,7 +625,7 @@ export function DownloadProgressStep() {
           <Button
             onClick={handleContinue}
             disabled={!continueEnabled || isCompleting}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full h-11 bg-primary hover:bg-primary/90 text-primary-foreground dark:bg-gray-100 dark:hover:bg-gray-200 dark:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {(isCompleting || !continueEnabled) ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />

@@ -312,22 +312,22 @@ export function ImportAudioDialog({
           <DialogTitle className="flex items-center gap-2">
             {inProgress ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600 dark:text-[#48A0C7]" />
+                <Loader2 className="h-5 w-5 animate-spin text-primary dark:text-[#48A0C7]" />
                 {t('importAudio.title.importing')}
               </>
             ) : error ? (
               <>
-                <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400" />
+                <AlertCircle className="h-5 w-5 text-destructive dark:text-red-400" />
                 {t('importAudio.title.failed')}
               </>
             ) : status === 'complete' ? (
               <>
-                <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-green-400" />
+                <CheckCircle2 className="h-5 w-5 text-success dark:text-green-400" />
                 {t('importAudio.title.complete')}
               </>
             ) : (
               <>
-                <Upload className="h-5 w-5 text-blue-600 dark:text-[#48A0C7]" />
+                <Upload className="h-5 w-5 text-primary dark:text-[#48A0C7]" />
                 {t('importAudio.title.idle')}
               </>
             )}
@@ -348,7 +348,7 @@ export function ImportAudioDialog({
               {fileInfo ? (
                 <div className="bg-muted rounded-lg p-4 space-y-3">
                   <div className="flex items-start gap-3">
-                    <FileAudio className="h-8 w-8 text-blue-600 dark:text-[#48A0C7] flex-shrink-0" />
+                    <FileAudio className="h-8 w-8 text-primary dark:text-[#48A0C7] flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground truncate">{fileInfo.filename}</p>
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
@@ -360,7 +360,7 @@ export function ImportAudioDialog({
                           <HardDrive className="h-3.5 w-3.5" />
                           {formatFileSize(fileInfo.size_bytes, language)}
                         </span>
-                        <span className="text-blue-600 dark:text-[#48A0C7] font-medium">{fileInfo.format}</span>
+                        <span className="text-primary dark:text-[#48A0C7] font-medium">{fileInfo.format}</span>
                       </div>
                     </div>
                   </div>
@@ -384,7 +384,7 @@ export function ImportAudioDialog({
                 </div>
               ) : (
                 <div className="border-2 border-dashed border-input rounded-lg p-8 text-center">
-                  <FileAudio className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                  <FileAudio className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
                   <Button onClick={handleSelectFile} disabled={status === 'validating'}>
                     {status === 'validating' ? (
                       <>
@@ -474,7 +474,7 @@ export function ImportAudioDialog({
               <div className="relative">
                 <div className="w-full bg-secondary rounded-full h-3">
                   <div
-                    className="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-out"
+                    className="bg-primary h-3 rounded-full transition-all duration-300 ease-out"
                     style={{ width: `${Math.min(barPercent, 100)}%` }}
                   />
                 </div>
@@ -494,8 +494,8 @@ export function ImportAudioDialog({
 
           {/* Error display */}
           {error && (
-            <div className="bg-red-50 border border-red-200 dark:bg-red-950/50 dark:border-red-900 rounded-lg p-3">
-              <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
+            <div className="bg-destructive/10 border border-destructive/30 dark:bg-red-950/50 dark:border-red-900 rounded-lg p-3">
+              <p className="text-sm text-destructive dark:text-red-300">{error}</p>
             </div>
           )}
         </div>
@@ -508,7 +508,7 @@ export function ImportAudioDialog({
               </Button>
               <Button
                 onClick={handleStartImport}
-                className="bg-blue-600 hover:bg-blue-700 text-white"
+                className="bg-primary hover:bg-primary/90 text-white"
                 disabled={!fileInfo}
               >
                 <Upload className="h-4 w-4 mr-2" />
@@ -530,7 +530,7 @@ export function ImportAudioDialog({
             </Button>
           )}
           {status === 'complete' && (
-            <Button onClick={goToImportedMeeting} className="bg-blue-600 hover:bg-blue-700 text-white">
+            <Button onClick={goToImportedMeeting} className="bg-primary hover:bg-primary/90 text-white">
               <CheckCircle2 className="h-4 w-4 mr-2" />
               {t('importAudio.actions.done')}
             </Button>

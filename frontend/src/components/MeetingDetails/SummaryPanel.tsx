@@ -264,7 +264,7 @@ export function SummaryPanel({
         >
           <Languages size={18} />
           <span className="hidden @[40rem]:inline">{effectiveLangLabel}</span>
-          <ChevronDown size={14} className="text-gray-400" />
+          <ChevronDown size={14} className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -343,7 +343,7 @@ export function SummaryPanel({
       {isSummaryLoading ? (
         <div className="flex items-center justify-center flex-1">
           <div className="text-center">
-            <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
+            <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mb-4"></div>
             <p className="text-muted-foreground">{t('summary.generating')}</p>
           </div>
         </div>
@@ -411,9 +411,9 @@ export function SummaryPanel({
               }}
             />
             {summaryStatus !== 'idle' && (
-              <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-400' :
-                summaryStatus === 'completed' ? 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-400' :
-                  'bg-blue-100 dark:bg-[#3994BC26] text-blue-700 dark:text-[#48A0C7]'
+              <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-destructive/10 dark:bg-red-950 text-destructive dark:text-red-400' :
+                summaryStatus === 'completed' ? 'bg-success/15 dark:bg-green-950 text-success dark:text-green-400' :
+                  'bg-primary/10 dark:bg-[#3994BC26] text-primary dark:text-[#48A0C7]'
                 }`}>
                 <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
               </div>

@@ -279,7 +279,7 @@ const Sidebar: React.FC = () => {
               <button
                 onClick={handleRecordingToggle}
                 disabled={isRecording}
-                className={`p-2 ${isRecording ? 'bg-red-500 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600'} rounded-full transition-colors duration-150 shadow-sm`}
+                className={`p-2 ${isRecording ? 'bg-destructive cursor-not-allowed' : 'bg-destructive hover:bg-destructive/90'} rounded-full transition-colors duration-150 shadow-sm`}
               >
                 {isRecording ? (
                   <Square className="w-5 h-5 text-white" />
@@ -297,9 +297,9 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => openImportDialog()}
-                className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50 dark:bg-[#3994BC1A] dark:hover:bg-[#3994BC26]"
+                className="p-2 rounded-lg transition-colors duration-150 hover:bg-primary/20 bg-primary/10 dark:bg-[#3994BC1A] dark:hover:bg-[#3994BC26]"
               >
-                <Upload className="w-5 h-5 text-blue-600 dark:text-[#48A0C7]" />
+                <Upload className="w-5 h-5 text-primary dark:text-[#48A0C7]" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
@@ -336,7 +336,7 @@ const Sidebar: React.FC = () => {
           the button. */}
       <button
         onClick={toggleCollapse}
-        className="absolute bottom-3 left-3 z-50 p-1 bg-card hover:bg-muted rounded-full shadow-lg border"
+        className="absolute bottom-3 left-3 z-50 p-1 bg-sidebar hover:bg-muted rounded-full shadow-lg border"
       >
         {isCollapsed ? (
           <ChevronRightCircle className="w-6 h-6" />
@@ -346,7 +346,7 @@ const Sidebar: React.FC = () => {
       </button>
 
       <div
-        className={`h-screen bg-card border-r shadow-sm flex flex-col transition-all duration-300 pb-12 ${isCollapsed ? 'w-16' : 'w-64'
+        className={`h-screen bg-sidebar border-r shadow-sm flex flex-col transition-all duration-300 pb-12 ${isCollapsed ? 'w-16' : 'w-64'
           }`}
       >
         {/*  Header with traffic light spacing */}
@@ -406,7 +406,7 @@ const Sidebar: React.FC = () => {
             <button
               onClick={handleRecordingToggle}
               disabled={isRecording}
-              className={`w-full flex items-center justify-center px-3 py-2 text-sm font-medium text-white ${isRecording ? 'bg-red-300 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600'} rounded-lg transition-colors shadow-sm`}
+              className={`w-full flex items-center justify-center px-3 py-2 text-sm font-medium text-white ${isRecording ? 'bg-destructive/50 cursor-not-allowed' : 'bg-destructive hover:bg-destructive/90'} rounded-lg transition-colors shadow-sm`}
             >
               {isRecording ? (
                 <>
@@ -423,7 +423,7 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => openImportDialog()}
-              className="w-full flex items-center justify-center px-3 py-2 mt-1 text-sm font-medium text-gray-700 bg-blue-100 hover:bg-blue-200 dark:bg-[#3994BC26] dark:hover:bg-[#3994BC33] dark:text-blue-100 rounded-lg transition-colors shadow-sm"
+              className="w-full flex items-center justify-center px-3 py-2 mt-1 text-sm font-medium text-primary bg-primary/10 hover:bg-primary/20 dark:bg-[#3994BC26] dark:hover:bg-[#3994BC33] dark:text-blue-100 rounded-lg transition-colors shadow-sm"
             >
               <Upload className="w-4 h-4 mr-2" />
               <span>{t('nav.importAudio')}</span>
@@ -431,13 +431,13 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => pathname === '/feedback' ? router.replace('/settings') : router.push('/settings')}
-              className="w-full flex items-center justify-center px-3 py-1.5 mt-1 mb-1 text-sm font-medium text-gray-700 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100 rounded-lg transition-colors shadow-sm"
+              className="w-full flex items-center justify-center px-3 py-1.5 mt-1 mb-1 text-sm font-medium text-secondary-foreground bg-secondary hover:bg-accent dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-100 rounded-lg transition-colors shadow-sm"
             >
               <Settings className="w-4 h-4 mr-2" />
               <span>{t('nav.settings')}</span>
             </button>
             <FeedbackLink isCollapsed={isCollapsed} />
-            <div className="w-full flex items-center justify-center px-3 py-1 text-xs text-gray-400">
+            <div className="w-full flex items-center justify-center px-3 py-1 text-xs text-muted-foreground">
               {appVersion && `v${appVersion}`}
             </div>
           </div>

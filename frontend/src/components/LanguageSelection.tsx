@@ -192,7 +192,7 @@ export function LanguageSelection({
           value={staleTranslation ? 'auto' : selectedLanguage}
           onChange={(e) => handleLanguageChange(e.target.value)}
           disabled={disabled || saving}
-          className="w-full px-3 py-2 text-sm bg-background border border-input rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-ring focus:border-blue-500 dark:focus:border-[#3994BC] disabled:bg-muted disabled:text-muted-foreground"
+          className="w-full px-3 py-2 text-sm bg-background border border-input rounded-md shadow-sm focus:outline-none focus:ring-1 focus:ring-ring dark:focus:ring-ring focus:border-ring dark:focus:border-[#3994BC] disabled:bg-muted disabled:text-muted-foreground"
         >
           {LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
@@ -218,7 +218,7 @@ export function LanguageSelection({
             <strong>{t('languageSelection.current')}</strong> {selectedLanguageName}
           </p>
           {selectedLanguage === 'auto' && (
-            <div className="p-2 bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded text-yellow-800 dark:text-yellow-200">
+            <div className="p-2 bg-warning/10 dark:bg-yellow-950 border border-warning/40 dark:border-yellow-800 rounded text-warning dark:text-yellow-200">
               <p className="font-medium">⚠️ {t('languageSelection.autoWarningTitle')}</p>
               <p className="mt-1">{t('languageSelection.autoWarningBody')}</p>
             </div>

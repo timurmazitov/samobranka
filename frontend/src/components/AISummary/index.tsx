@@ -631,25 +631,25 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
   };
 
   const renderErrorState = () => (
-    <div className="w-full p-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-900 rounded-lg">
+    <div className="w-full p-4 bg-destructive/10 dark:bg-red-950 border border-destructive/30 dark:border-red-900 rounded-lg">
       <div className="flex items-center mb-2">
-        <ExclamationTriangleIcon className="h-5 w-5 text-red-500 mr-2" />
-        <h3 className="text-red-700 dark:text-red-400 font-medium">{t('summary.ai.errorTitle')}</h3>
+        <ExclamationTriangleIcon className="h-5 w-5 text-destructive mr-2" />
+        <h3 className="text-destructive dark:text-red-400 font-medium">{t('summary.ai.errorTitle')}</h3>
       </div>
-      <p className="text-red-600 dark:text-red-400 text-sm">{error}</p>
-      <p className="text-red-500 text-xs mt-2">{t('summary.ai.errorHint')}</p>
+      <p className="text-destructive dark:text-red-400 text-sm">{error}</p>
+      <p className="text-destructive text-xs mt-2">{t('summary.ai.errorHint')}</p>
     </div>
   );
 
   const renderLoadingState = () => (
-    <div className="w-full p-4 bg-blue-50 dark:bg-[#3994BC26] border border-blue-200 dark:border-[#3994BC55] rounded-lg">
+    <div className="w-full p-4 bg-primary/10 dark:bg-[#3994BC26] border border-primary/30 dark:border-[#3994BC55] rounded-lg">
       <div className="flex items-center space-x-3">
-        <div className="animate-spin rounded-full h-5 w-5 border-2 border-blue-500 border-t-transparent"></div>
+        <div className="animate-spin rounded-full h-5 w-5 border-2 border-primary border-t-transparent"></div>
         <div>
-          <h3 className="text-blue-700 dark:text-[#48A0C7] font-medium">
+          <h3 className="text-primary dark:text-[#48A0C7] font-medium">
             {status === 'processing' ? t('summary.ai.processingTranscript') : t('summary.ai.generatingSummary')}
           </h3>
-          <p className="text-blue-600 dark:text-[#48A0C7] text-sm">
+          <p className="text-primary dark:text-[#48A0C7] text-sm">
             {status === 'processing'
               ? t('summary.ai.analyzingTranscript')
               : t('summary.ai.creatingSummary')}
@@ -713,7 +713,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
             <span>{t('summary.ai.copyBlocks', { count: selectedBlocks.length })}</span>
           </button>
           <button
-            className="w-full px-4 py-2 text-left hover:bg-accent text-red-600 dark:text-red-400 flex items-center space-x-2"
+            className="w-full px-4 py-2 text-left hover:bg-accent text-destructive dark:text-red-400 flex items-center space-x-2"
             onClick={handleDeleteBlocks}
           >
             <span>🗑️</span>
@@ -725,7 +725,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
       {/* <div className="flex items-center justify-between mb-4">
         <div className="flex items-center space-x-2">
           <span className="text-2xl">✨</span>
-          <h2 className="text-2xl font-semibold bg-gradient-to-r from-purple-600 to-blue-500 bg-clip-text text-transparent">
+          <h2 className="text-2xl font-semibold text-primary">
             AI Enhanced Summary
           </h2>
         </div>
@@ -733,7 +733,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
           <button
             onClick={handleUndo}
             disabled={currentHistoryIndex === 0}
-            className="p-2 hover:bg-gray-100 rounded disabled:opacity-50"
+            className="p-2 hover:bg-accent rounded disabled:opacity-50"
             title={t('summary.ai.undo')}
           >
             <svg
@@ -754,7 +754,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
           <button
             onClick={handleRedo}
             disabled={currentHistoryIndex === history.length - 1}
-            className="p-2 hover:bg-gray-100 rounded disabled:opacity-50"
+            className="p-2 hover:bg-accent rounded disabled:opacity-50"
             title={t('summary.ai.redo')}
           >
             <svg
@@ -774,7 +774,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
           </button>
           <button
             onClick={handleAddSection}
-            className="p-2 hover:bg-gray-100 rounded"
+            className="p-2 hover:bg-accent rounded"
             title={t('summary.ai.addSection')}
           >
             <svg
@@ -797,14 +797,14 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
               const markdown = convertToMarkdown();
               navigator.clipboard.writeText(markdown);
             }}
-            className="px-2 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded-md flex items-center space-x-1"
+            className="px-2 py-1 text-sm bg-secondary hover:bg-accent rounded-md flex items-center space-x-1"
           >
             <span>📋</span>
             <span>{t('common.copy')}</span>
           </button>
           <button
             onClick={onRegenerateSummary}
-            className="px-2 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded-md flex items-center space-x-1"
+            className="px-2 py-1 text-sm bg-secondary hover:bg-accent rounded-md flex items-center space-x-1"
             title={t('summary.regenerate')}
           >
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
