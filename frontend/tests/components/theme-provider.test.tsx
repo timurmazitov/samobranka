@@ -120,12 +120,15 @@ type ThemeApi = ReturnType<typeof useTheme>;
 let themeRef: ThemeApi | undefined;
 /** Every theme the probe rendered, in order — pins mirror-first/store-second. */
 let renderedThemes: string[] = [];
+/** Every resolved theme the probe rendered — pins frame-level resolution. */
+let renderedResolved: string[] = [];
 let renderer: ReactTestRenderer | undefined;
 
 function ThemeProbe(): null {
   const api = useTheme();
   themeRef = api;
   renderedThemes.push(api.theme);
+  renderedResolved.push(api.resolvedTheme);
   return null;
 }
 
@@ -144,6 +147,7 @@ afterEach(async () => {
   renderer = undefined;
   themeRef = undefined;
   renderedThemes = [];
+  renderedResolved = [];
   storedTheme = null;
   savedToStore.length = 0;
   storeSaveFails = false;
@@ -260,6 +264,28 @@ test('a failed store save still applies the theme and keeps the mirror', async (
   expect(classes.has('dark')).toBe(true);
   expect(savedToStore).toEqual([]);
   expect(mirror.get('theme')).toBe('dark');
+});
+
+test('switching to system resolves against a fresh OS read, not a stale flag', async () => {
+  storedTheme = 'light';
+  systemDark = false;
+  await renderProvider();
+
+  // The OS flips to dark while an explicit light theme is active: outside
+  // system mode no matchMedia subscription lives, so the provider's flag
+  // goes stale. (No listeners to notify — this only moves the stub's flag.)
+  systemDark = true;
+
+  renderedResolved.length = 0;
+  await act(async () => {
+    await themeRef!.setTheme('system');
+  });
+
+  expect(themeRef!.theme).toBe('system');
+  expect(themeRef!.resolvedTheme).toBe('dark');
+  // Not a single rendered frame may resolve the switch against the stale
+  // light flag — that frame is the flicker this pins against.
+  expect(renderedResolved).not.toContain('light');
 });
 
 // --- Following the OS theme in system mode -----------------------------------

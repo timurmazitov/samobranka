@@ -114,6 +114,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // mirror and the store are written on every change; a failed store write
     // must not break the switch (same trade as the language setting).
     setThemeState(next);
+    if (next === 'system') {
+      // Re-read the OS flag in the same batch: `systemDark` goes stale while
+      // an explicit theme is active (the matchMedia subscription only lives
+      // in system mode), so resolving the switch against it would paint one
+      // frame of the wrong theme before the effect above catches up.
+      setSystemDark(getSystemDark());
+    }
     writeThemeMirror(next);
     // The native chrome (title bar, frame) switches with the interface
     // (ticket 02); the helper guards on Tauri and never throws.
