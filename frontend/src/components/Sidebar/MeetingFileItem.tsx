@@ -88,7 +88,7 @@ export function MeetingFileItem({
             <File className="w-3.5 h-3.5 text-muted-foreground" />
           </div>
         ) : (
-          <div className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full mr-2 bg-blue-100 dark:bg-blue-950/70">
+          <div className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-full mr-2 bg-blue-100 dark:bg-blue-950/60">
             <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
           </div>
         )}
