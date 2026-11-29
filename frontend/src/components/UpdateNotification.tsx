@@ -35,7 +35,7 @@ export function showUpdateNotification(updateInfo: UpdateInfo, onUpdateClick?: (
           e.stopPropagation();
           handleClick();
         }}
-        className="text-sm font-medium text-blue-600 hover:text-blue-700 underline dark:text-blue-400 dark:hover:text-blue-300"
+        className="text-sm font-medium text-blue-600 hover:text-blue-700 underline dark:text-[#48A0C7] dark:hover:text-[#53A5CA]"
       >
         {i18n.t('updates.notification.viewDetails')}
       </button>

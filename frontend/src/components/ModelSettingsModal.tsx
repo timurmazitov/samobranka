@@ -1293,8 +1293,8 @@ export function ModelSettingsModal({
                         {isDownloading('gemma3:1b') && getProgress('gemma3:1b') !== undefined && (
                           <div className="bg-card rounded-md border p-3">
                             <div className="flex items-center justify-between mb-2">
-                              <span className="text-sm font-medium text-blue-600 dark:text-blue-400">{t('settingsSummary.model.downloadingLabel', { model: 'gemma3:1b' })}</span>
-                              <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                              <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">{t('settingsSummary.model.downloadingLabel', { model: 'gemma3:1b' })}</span>
+                              <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">
                                 {Math.round(getProgress('gemma3:1b')!)}%
                               </span>
                             </div>
@@ -1331,7 +1331,7 @@ export function ModelSettingsModal({
                           className={cn(
                             'bg-card p-2 m-0 rounded-md border transition-colors',
                             modelConfig.model === model.name
-                              ? 'ring-1 ring-blue-500 border-blue-500 background-blue-100'
+                              ? 'ring-1 ring-blue-500 dark:ring-[#3994BC] border-blue-500 dark:border-[#3994BC] background-blue-100'
                               : 'hover:bg-muted/50',
                             !modelIsDownloading && 'cursor-pointer'
                           )}
@@ -1351,8 +1351,8 @@ export function ModelSettingsModal({
                           {modelIsDownloading && progress !== undefined && (
                             <div className="mt-3 pt-3 border-t border-border">
                               <div className="flex items-center justify-between mb-2">
-                                <span className="text-sm font-medium text-blue-600 dark:text-blue-400">{t('models.common.downloading')}</span>
-                                <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">{Math.round(progress)}%</span>
+                                <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">{t('models.common.downloading')}</span>
+                                <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">{Math.round(progress)}%</span>
                               </div>
                               <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
                                 <div
@@ -1408,7 +1408,7 @@ export function ModelSettingsModal({
       <div className="mt-6 flex justify-end">
         <Button
           className={cn(
-            'px-4 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500',
+            'px-4 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:focus:ring-ring',
             isDoneDisabled ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
           )}
           onClick={handleSave}

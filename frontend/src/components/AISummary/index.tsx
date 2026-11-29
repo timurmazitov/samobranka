@@ -642,14 +642,14 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
   );
 
   const renderLoadingState = () => (
-    <div className="w-full p-4 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-900 rounded-lg">
+    <div className="w-full p-4 bg-blue-50 dark:bg-[#3994BC26] border border-blue-200 dark:border-[#3994BC55] rounded-lg">
       <div className="flex items-center space-x-3">
         <div className="animate-spin rounded-full h-5 w-5 border-2 border-blue-500 border-t-transparent"></div>
         <div>
-          <h3 className="text-blue-700 dark:text-blue-400 font-medium">
+          <h3 className="text-blue-700 dark:text-[#48A0C7] font-medium">
             {status === 'processing' ? t('summary.ai.processingTranscript') : t('summary.ai.generatingSummary')}
           </h3>
-          <p className="text-blue-600 dark:text-blue-400 text-sm">
+          <p className="text-blue-600 dark:text-[#48A0C7] text-sm">
             {status === 'processing'
               ? t('summary.ai.analyzingTranscript')
               : t('summary.ai.creatingSummary')}

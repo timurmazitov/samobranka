@@ -99,7 +99,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 );
                             }}
                         >
-                            <SelectTrigger className='focus:ring-1 focus:ring-blue-500 focus:border-blue-500' data-testid="transcribe-backend-select">
+                            <SelectTrigger className='focus:ring-1 focus:ring-blue-500 dark:focus:ring-ring focus:border-blue-500 dark:focus:border-[#3994BC]' data-testid="transcribe-backend-select">
                                 <SelectValue placeholder={t('settingsTranscription.transcribeBackendLabel')} />
                             </SelectTrigger>
                             <SelectContent>

@@ -413,7 +413,7 @@ export function SummaryPanel({
             {summaryStatus !== 'idle' && (
               <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-400' :
                 summaryStatus === 'completed' ? 'bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-400' :
-                  'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-400'
+                  'bg-blue-100 dark:bg-[#3994BC26] text-blue-700 dark:text-[#48A0C7]'
                 }`}>
                 <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
               </div>

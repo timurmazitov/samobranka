@@ -521,11 +521,11 @@ function AudioCppModelCard({
           <div className="mt-3 pt-3 border-t border-border">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-blue-600 dark:text-blue-400">
+                <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">
                   {isCancelling ? t('models.common.cancelling') : t('models.common.downloading')}
                 </span>
                 {!isCancelling && (
-                  <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">{Math.round(progress)}%</span>
+                  <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">{Math.round(progress)}%</span>
                 )}
               </div>
               {isCancelling ? (

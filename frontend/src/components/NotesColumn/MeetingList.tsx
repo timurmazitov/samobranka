@@ -314,7 +314,7 @@ export function MeetingList() {
         <div
           className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
-            : `px-3 py-2 my-0.5 rounded-md text-sm ${isActive ? 'bg-blue-100 text-blue-700 font-medium hover:bg-blue-200 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900' :
+            : `px-3 py-2 my-0.5 rounded-md text-sm ${isActive ? 'bg-blue-100 text-blue-700 font-medium hover:bg-blue-200 dark:bg-[#3994BC26] dark:text-blue-200 dark:hover:bg-[#3994BC33]' :
               hasTranscriptMatch ? 'bg-yellow-50 hover:bg-yellow-100 dark:bg-yellow-950/40 dark:hover:bg-yellow-900/40' : 'hover:bg-muted'
             } cursor-pointer`
             }`}
@@ -344,7 +344,7 @@ export function MeetingList() {
                 )}
               </div>
               {searchQuery && item.id === 'meetings' && isSearching && (
-                <span className="ml-2 text-xs text-blue-500 dark:text-blue-400 animate-pulse">{t('common.searching')}</span>
+                <span className="ml-2 text-xs text-blue-500 dark:text-[#48A0C7] animate-pulse">{t('common.searching')}</span>
               )}
             </>
           ) : (
@@ -399,7 +399,7 @@ export function MeetingList() {
           hint stays, on the header's old spot above the list. */}
       {searchQuery && isSearching && (
         <div className="flex-shrink-0 flex items-center h-10 mx-3 mt-3 px-3">
-          <span className="text-xs text-blue-500 dark:text-blue-400 animate-pulse">{t('common.searching')}</span>
+          <span className="text-xs text-blue-500 dark:text-[#48A0C7] animate-pulse">{t('common.searching')}</span>
         </div>
       )}
 
@@ -455,7 +455,7 @@ export function MeetingList() {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-ring focus:border-transparent"
                   placeholder={t('sidebar.meetingTitlePlaceholder')}
                   autoFocus
                 />
@@ -476,7 +476,7 @@ export function MeetingList() {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-ring focus:border-transparent"
                 />
                 <p className="mt-2 text-xs text-muted-foreground">
                   {t('sidebar.meetingDateHint')}

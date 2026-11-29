@@ -447,7 +447,7 @@ function TranscribeCppModelCard({
       onClick={() => { if (canSelect && !isSelected) onSelect(); }}
       className={`relative rounded-lg border-2 bg-card transition-all ${
         isSelected
-          ? 'border-blue-500 ring-1 ring-blue-200 dark:ring-blue-800'
+          ? 'border-blue-500 dark:border-[#3994BC] ring-1 ring-blue-200 dark:ring-[#3994BC]'
           : available
             ? 'border-green-200 dark:border-green-800'
             : 'border-border'
@@ -478,7 +478,7 @@ function TranscribeCppModelCard({
             {available && !isCancelling && (
               <>
                 {isSelected ? (
-                  <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
+                  <div className="flex items-center gap-1.5 text-blue-600 dark:text-[#48A0C7]">
                     <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
                     <span className="text-xs font-medium">{t('models.common.selected')}</span>
                   </div>
@@ -539,11 +539,11 @@ function TranscribeCppModelCard({
           <div className="mt-3 pt-3 border-t border-border">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-blue-600 dark:text-blue-400">
+                <span className="text-sm font-medium text-blue-600 dark:text-[#48A0C7]">
                   {isCancelling ? t('models.common.cancelling') : t('models.common.downloading')}
                 </span>
                 {!isCancelling && (
-                  <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">{Math.round(progress)}%</span>
+                  <span className="text-sm font-semibold text-blue-600 dark:text-[#48A0C7]">{Math.round(progress)}%</span>
                 )}
               </div>
               {isCancelling ? (

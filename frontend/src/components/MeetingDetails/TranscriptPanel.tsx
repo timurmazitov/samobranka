@@ -208,7 +208,7 @@ export function TranscriptPanel({
         <div className="p-1 border-t border-border">
           <textarea
             placeholder={t('summary.promptPlaceholder')}
-            className="w-full px-3 py-2 border border-border rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 bg-card shadow-sm min-h-[80px] resize-y"
+            className="w-full px-3 py-2 border border-border rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-ring focus:border-blue-500 dark:focus:border-[#3994BC] bg-card shadow-sm min-h-[80px] resize-y"
             value={customPrompt}
             onChange={(e) => onPromptChange!(e.target.value)}
           />

@@ -166,7 +166,7 @@ export function PreferenceSettings() {
           </div>
         </div>
 
-        <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-950 rounded-md">
+        <div className="mt-4 p-3 bg-blue-50 dark:bg-[#3994BC26] rounded-md">
           <p className="text-xs text-blue-800 dark:text-blue-200">
             <strong>{t('settings.general.storage.noteStrong')}</strong> {t('settings.general.storage.note')}
           </p>

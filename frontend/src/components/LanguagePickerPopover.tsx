@@ -121,14 +121,14 @@ export function LanguagePickerPopover({
                 aria-pressed={value === opt.code}
                 onClick={() => onChange(opt.code)}
                 className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-accent text-left ${
-                  value === opt.code ? "text-blue-600 dark:text-blue-400 font-medium" : "text-foreground"
+                  value === opt.code ? "text-blue-600 dark:text-[#48A0C7] font-medium" : "text-foreground"
                 }`}
               >
                 <span>
                   {labelOf(opt)}{" "}
                   <span className="text-xs text-gray-400">({opt.code})</span>
                 </span>
-                {value === opt.code && <span className="text-blue-600 dark:text-blue-400" aria-hidden="true">✓</span>}
+                {value === opt.code && <span className="text-blue-600 dark:text-[#48A0C7]" aria-hidden="true">✓</span>}
               </button>
             ))}
             <div className="my-1 h-px bg-border" />
@@ -141,7 +141,7 @@ export function LanguagePickerPopover({
             aria-pressed={value === null}
             onClick={() => onChange(null)}
             className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-accent text-left ${
-              value === null ? "text-blue-600 dark:text-blue-400 font-medium" : "text-foreground"
+              value === null ? "text-blue-600 dark:text-[#48A0C7] font-medium" : "text-foreground"
             }`}
           >
             <span className="flex flex-col">
@@ -150,7 +150,7 @@ export function LanguagePickerPopover({
                 <span className="text-xs font-normal text-gray-400">{autoSubtitle}</span>
               )}
             </span>
-            {value === null && <span className="text-blue-600 dark:text-blue-400" aria-hidden="true">✓</span>}
+            {value === null && <span className="text-blue-600 dark:text-[#48A0C7]" aria-hidden="true">✓</span>}
           </button>
         )}
 
@@ -167,14 +167,14 @@ export function LanguagePickerPopover({
             aria-pressed={value === opt.code}
             onClick={() => onChange(opt.code)}
             className={`flex w-full items-center justify-between px-3 py-1.5 text-sm hover:bg-accent text-left ${
-              value === opt.code ? "text-blue-600 dark:text-blue-400 font-medium" : "text-foreground"
+              value === opt.code ? "text-blue-600 dark:text-[#48A0C7] font-medium" : "text-foreground"
             }`}
           >
             <span>
               {opt.label}{" "}
               <span className="text-xs text-gray-400">({opt.code})</span>
             </span>
-            {value === opt.code && <span className="text-blue-600 dark:text-blue-400" aria-hidden="true">✓</span>}
+            {value === opt.code && <span className="text-blue-600 dark:text-[#48A0C7]" aria-hidden="true">✓</span>}
           </button>
         ))}
 

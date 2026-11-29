@@ -329,7 +329,7 @@ export function BuiltInModelManager({
                           {t('models.common.ready')}
                         </span>
                         {selectedModel === model.name && (
-                          <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                          <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-[#3994BC26] dark:text-[#48A0C7]">
                             {t('models.common.selected')}
                           </span>
                         )}

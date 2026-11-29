@@ -140,7 +140,7 @@ export function AudioBackendSelector({
               key={backend.id}
               className={`flex items-start p-3 border rounded-lg transition-all ${
                 currentBackend === backend.id
-                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950'
+                  ? 'border-blue-500 dark:border-[#3994BC] bg-blue-50 dark:bg-[#3994BC26]'
                   : 'border-input hover:border-gray-400 dark:hover:border-gray-500 bg-card'
               } ${isDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
             >
@@ -151,7 +151,7 @@ export function AudioBackendSelector({
                 checked={currentBackend === backend.id}
                 onChange={() => handleBackendChange(backend.id)}
                 disabled={isDisabled}
-                className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-input"
+                className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 dark:focus:ring-ring border-input"
               />
               <div className="ml-3 flex-1">
                 <div className="flex items-center justify-between">
@@ -159,7 +159,7 @@ export function AudioBackendSelector({
                     {backend.name}
                   </span>
                   {currentBackend === backend.id && (
-                    <span className="text-xs font-medium text-blue-600 dark:text-blue-300 bg-blue-100 dark:bg-blue-950 px-2 py-0.5 rounded">
+                    <span className="text-xs font-medium text-blue-600 dark:text-[#48A0C7] bg-blue-100 dark:bg-[#3994BC26] px-2 py-0.5 rounded">
                       {t('devices.backend.active')}
                     </span>
                   )}

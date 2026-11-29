@@ -230,7 +230,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">{t('updates.dialog.newVersion')}</span>
-                  <span className="font-medium text-blue-600 dark:text-blue-400">{updateInfo.version}</span>
+                  <span className="font-medium text-blue-600 dark:text-[#48A0C7]">{updateInfo.version}</span>
                 </div>
                 {updateInfo.date && (
                   <div className="flex justify-between text-sm">

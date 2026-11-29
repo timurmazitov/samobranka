@@ -312,7 +312,7 @@ export function ImportAudioDialog({
           <DialogTitle className="flex items-center gap-2">
             {inProgress ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600 dark:text-blue-400" />
+                <Loader2 className="h-5 w-5 animate-spin text-blue-600 dark:text-[#48A0C7]" />
                 {t('importAudio.title.importing')}
               </>
             ) : error ? (
@@ -327,7 +327,7 @@ export function ImportAudioDialog({
               </>
             ) : (
               <>
-                <Upload className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                <Upload className="h-5 w-5 text-blue-600 dark:text-[#48A0C7]" />
                 {t('importAudio.title.idle')}
               </>
             )}
@@ -348,7 +348,7 @@ export function ImportAudioDialog({
               {fileInfo ? (
                 <div className="bg-muted rounded-lg p-4 space-y-3">
                   <div className="flex items-start gap-3">
-                    <FileAudio className="h-8 w-8 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+                    <FileAudio className="h-8 w-8 text-blue-600 dark:text-[#48A0C7] flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground truncate">{fileInfo.filename}</p>
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
@@ -360,7 +360,7 @@ export function ImportAudioDialog({
                           <HardDrive className="h-3.5 w-3.5" />
                           {formatFileSize(fileInfo.size_bytes, language)}
                         </span>
-                        <span className="text-blue-600 dark:text-blue-400 font-medium">{fileInfo.format}</span>
+                        <span className="text-blue-600 dark:text-[#48A0C7] font-medium">{fileInfo.format}</span>
                       </div>
                     </div>
                   </div>

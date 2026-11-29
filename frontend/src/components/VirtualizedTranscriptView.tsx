@@ -624,7 +624,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                     setIsEditing(false);
                                 }
                             }}
-                            className="w-full text-base text-foreground leading-relaxed bg-muted border border-border focus:outline-none focus:ring-2 focus:ring-blue-500 rounded px-2 py-1 resize-none overflow-hidden"
+                            className="w-full text-base text-foreground leading-relaxed bg-muted border border-border focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-ring rounded px-2 py-1 resize-none overflow-hidden"
                             autoFocus
                             rows={1}
                         />

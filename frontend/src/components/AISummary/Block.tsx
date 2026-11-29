@@ -224,7 +224,7 @@ export const BlockComponent: React.FC<BlockProps> = ({
   return (
     <div 
       className={`group relative min-h-[24px] flex items-start rounded transition-all duration-150 ease-in-out
-        ${isSelected ? 'bg-blue-50 dark:bg-blue-950 ring-1 ring-blue-200 dark:ring-blue-900 shadow-sm' : 'hover:bg-muted'}`}
+        ${isSelected ? 'bg-blue-50 dark:bg-[#3994BC26] ring-1 ring-blue-200 dark:ring-[#3994BC] shadow-sm' : 'hover:bg-muted'}`}
       onMouseDown={onMouseDown}
       onMouseEnter={onMouseEnter}
       onMouseUp={onMouseUp}

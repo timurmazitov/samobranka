@@ -297,9 +297,9 @@ const Sidebar: React.FC = () => {
             <TooltipTrigger asChild>
               <button
                 onClick={() => openImportDialog()}
-                className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50 dark:bg-blue-950/60 dark:hover:bg-blue-900/60"
+                className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50 dark:bg-[#3994BC1A] dark:hover:bg-[#3994BC26]"
               >
-                <Upload className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                <Upload className="w-5 h-5 text-blue-600 dark:text-[#48A0C7]" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
@@ -423,7 +423,7 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => openImportDialog()}
-              className="w-full flex items-center justify-center px-3 py-2 mt-1 text-sm font-medium text-gray-700 bg-blue-100 hover:bg-blue-200 dark:bg-blue-950 dark:hover:bg-blue-900 dark:text-blue-100 rounded-lg transition-colors shadow-sm"
+              className="w-full flex items-center justify-center px-3 py-2 mt-1 text-sm font-medium text-gray-700 bg-blue-100 hover:bg-blue-200 dark:bg-[#3994BC26] dark:hover:bg-[#3994BC33] dark:text-blue-100 rounded-lg transition-colors shadow-sm"
             >
               <Upload className="w-4 h-4 mr-2" />
               <span>{t('nav.importAudio')}</span>

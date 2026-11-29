@@ -199,11 +199,11 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
             </button>
           </div>
 
-          <div className="p-4 border rounded-lg bg-blue-50 dark:bg-blue-950">
+          <div className="p-4 border rounded-lg bg-blue-50 dark:bg-[#3994BC26]">
             <div className="text-sm text-blue-800 dark:text-blue-200">
               <strong>{t('recordingSettings.fileFormat')}:</strong> {t('recordingSettings.fileFormatFiles', { format: preferences.file_format.toUpperCase() })}
             </div>
-            <div className="text-xs text-blue-600 dark:text-blue-300 mt-1">
+            <div className="text-xs text-blue-600 dark:text-[#48A0C7] mt-1">
               {t('recordingSettings.timestampHint', { format: preferences.file_format })}
             </div>
           </div>

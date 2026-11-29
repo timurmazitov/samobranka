@@ -107,7 +107,7 @@ export default function SettingsPage() {
               })}
 
               <motion.div
-                className="absolute bottom-0 z-20 h-0.5 bg-blue-600 dark:bg-blue-400"
+                className="absolute bottom-0 z-20 h-0.5 bg-blue-600 dark:bg-[#3994BC]"
                 layoutId="underline"
                 style={{ left: underlineStyle.left, width: underlineStyle.width }}
                 transition={{ type: 'spring', stiffness: 400, damping: 40 }}

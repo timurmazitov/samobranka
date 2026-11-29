@@ -35,7 +35,7 @@ export function SummaryLanguageSettings() {
               key={code}
               className={`inline-flex items-center rounded-full border text-sm overflow-hidden ${
                 isPinned
-                  ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-200'
+                  ? 'bg-blue-50 border-blue-200 text-blue-800 dark:bg-[#3994BC26] dark:border-[#3994BC55] dark:text-blue-200'
                   : 'bg-muted border-border text-foreground'
               }`}
             >
@@ -53,7 +53,7 @@ export function SummaryLanguageSettings() {
               >
                 <Pin
                   size={14}
-                  className={isPinned ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}
+                  className={isPinned ? 'text-blue-600 dark:text-[#48A0C7]' : 'text-muted-foreground'}
                   fill={isPinned ? 'currentColor' : 'none'}
                 />
                 {labelForCode(code)}
@@ -62,7 +62,7 @@ export function SummaryLanguageSettings() {
                 type="button"
                 aria-label={t('settingsSummary.language.removeAria', { language: labelForCode(code) })}
                 onClick={() => removeRecent(code)}
-                className={`pr-2.5 pl-0.5 py-1 leading-none ${isPinned ? 'text-blue-400 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-200' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`pr-2.5 pl-0.5 py-1 leading-none ${isPinned ? 'text-blue-400 hover:text-blue-700 dark:text-[#48A0C7] dark:hover:text-[#53A5CA]' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 ×
               </button>

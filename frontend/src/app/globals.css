@@ -105,26 +105,33 @@
     --chart-5: 27 87% 67%;
   }
 
+  /* Dark palette: VS Code "Dark Modern 2026"
+   * (github.com/icarogabryel/dark-modern-2026), hex values converted to HSL
+   * triplets. Surface hierarchy follows the reference: editor background
+   * #121314, sidebar/panel #191A1B, menus/popovers #202122, inset surfaces
+   * #242526. Accent is the reference blue: buttons #297AA0, focus ring
+   * #3994BC. Statuses come from the reference too: error #f48771 (with dark
+   * text on solid fills — white fails contrast on it). */
   .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
+    --background: 210 5.3% 7.5%; /* #121314 */
+    --foreground: 0 0% 74.9%; /* #bfbfbf */
+    --card: 210 3.8% 10.2%; /* #191A1B */
+    --card-foreground: 0 0% 74.9%;
+    --popover: 210 3% 12.9%; /* #202122 */
+    --popover-foreground: 0 0% 74.9%;
+    --primary: 199.2 59.2% 39.4%; /* #297AA0 */
+    --primary-foreground: 0 0% 100%; /* #FFFFFF */
+    --secondary: 210 3.8% 10.2%; /* #191A1B */
+    --secondary-foreground: 0 0% 74.9%;
+    --muted: 210 2.7% 14.5%; /* #242526 */
+    --muted-foreground: 0 0% 54.9%; /* #8C8C8C */
+    --accent: 210 2.7% 14.5%; /* #242526 */
+    --accent-foreground: 0 0% 74.9%;
+    --destructive: 10.1 85.6% 70%; /* #f48771 */
+    --destructive-foreground: 210 5.3% 7.5%; /* #121314 */
+    --border: 210 2.3% 16.9%; /* #2A2B2C */
+    --input: 200 2.9% 20.6%; /* #333536 */
+    --ring: 198.3 53.5% 48%; /* #3994BC */
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
@@ -180,19 +187,19 @@
     scrollbar-color: #d1d5db transparent;
   }
 
-  /* Dark scrollbar pairs: neutral grays from the same family as the .dark
-   * token block (thumb ≈ neutral-600, hover ≈ neutral-500), so scrollbars
-   * stay visible but quiet on the dark background. */
+  /* Dark scrollbar pairs: the reference theme's slider color (#838485) at
+   * its alpha steps (20% normal, 40% hover), so scrollbars stay quiet on the
+   * dark surfaces. */
   .dark .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #525252;
+    background: #83848533;
   }
 
   .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #737373;
+    background: #83848566;
   }
 
   .dark .custom-scrollbar {
-    scrollbar-color: #525252 transparent;
+    scrollbar-color: #83848533 transparent;
   }
 
   /* BlockNote Editor - Override fixed dimensions for responsive layout */
@@ -226,6 +233,37 @@
   [data-node-type] {
     overflow: visible !important;
   }
+}
+
+/* BlockNote's bundled shadcn stylesheet re-declares the shadcn token set on
+ * `.bn-shadcn.dark` with its own slate values (background #020817). Those
+ * element-level declarations beat the app tokens the editor would otherwise
+ * inherit from `html.dark`, which is why the editor used to render dark-blue
+ * controls on the app's neutral background. Re-point every token BlockNote
+ * declares at the app's own values via `inherit`. The block must stay
+ * unlayered: BlockNote's stylesheet is unlayered, and unlayered CSS beats
+ * `@layer base` regardless of specificity. Dark mode only — the light
+ * palettes already match closely enough. */
+.dark .bn-shadcn.dark {
+  --background: inherit;
+  --foreground: inherit;
+  --card: inherit;
+  --card-foreground: inherit;
+  --popover: inherit;
+  --popover-foreground: inherit;
+  --primary: inherit;
+  --primary-foreground: inherit;
+  --secondary: inherit;
+  --secondary-foreground: inherit;
+  --muted: inherit;
+  --muted-foreground: inherit;
+  --accent: inherit;
+  --accent-foreground: inherit;
+  --destructive: inherit;
+  --destructive-foreground: inherit;
+  --border: inherit;
+  --input: inherit;
+  --ring: inherit;
 }
 
 /* Find & replace in the summary editor: the match highlights the
