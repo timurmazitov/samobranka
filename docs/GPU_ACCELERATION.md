@@ -3,7 +3,7 @@
 Samobranka has no compile-time GPU build variants. The application always compiles CPU-only; hardware acceleration is chosen at runtime by the native runtimes it loads:
 
 *   **Transcription** runs on the prebuilt transcribe.cpp runtime (staged with `pnpm run stage:transcribe`) and follows the compute-mode setting in **Settings → Transcript Model**: **Auto**, **Vulkan (GPU)**, or **CPU**.
-*   **Diarization** runs on the audio.cpp library (Nemotron-3 Diarization model) and picks its backend automatically from the available hardware.
+*   **Diarization** runs on the audio.cpp library (Nemotron-3 Diarization model) and follows the same compute-mode setting as transcription; in **Auto** it picks its compute backend from the available hardware.
 *   **Summaries** via the local `llama-helper` sidecar can use its optional GPU features (`metal`, `cuda`, `vulkan`); the shipped release lanes build it CPU-only on Windows/Linux and with Metal on macOS. See the [build instructions](BUILDING.md#first-run-sidecar-setup).
 
 ## transcribe.cpp (transcription)
@@ -20,19 +20,19 @@ Verify a Vulkan driver without the app: `vulkaninfo` (Linux/Windows SDK tools) o
 
 ## Diarization (audio.cpp)
 
-The audio.cpp diarization library is loaded at runtime and its compute backend is chosen automatically from hardware detection:
+The audio.cpp diarization library is loaded at runtime and follows the same compute-mode setting as transcription (**Settings → Transcript Model** → **Auto** / **Vulkan (GPU)** / **CPU**):
 
-*   **NVIDIA GPU detected** — the engine runs on GPU through the Vulkan variant of the audio.cpp library (Vulkan is served by the NVIDIA driver ICD). No manual configuration is needed.
-*   **AMD/Intel GPU detected** — the Vulkan variant is used.
-*   **No supported GPU** — the CPU variant is used and the app keeps working; diarization is just slower.
+*   **Auto** — the compute backend is chosen from hardware detection: an NVIDIA, AMD, or Intel GPU selects the Vulkan backend (Vulkan is served by the GPU driver's ICD, so no manual configuration is needed); no supported GPU selects CPU.
+*   **Vulkan (GPU)** — the Vulkan backend is requested regardless of detection.
+*   **CPU** — the CPU backend is requested.
+
+The setting is read at the start of every diarization pass — the engine, model, and session live for exactly one pass — so a change applies from the next pass without restarting the app. (Transcription keeps its per-process rule: the transcribe.cpp backend mask is fixed at the first registration, so its mode changes take effect only after a restart.)
+
+**CPU fallback.** If session creation on the requested non-CPU backend fails — for any reason, e.g. a Vulkan driver that passes detection but cannot actually serve the backend — the pass retries exactly once on CPU instead of finishing without speaker labels. Every fallback is logged (WARN with the requested backend and the original error), and the `diarization-backend-warning` event surfaces as a toast at the start of the pass — at most once per app session, and also in **Auto** mode, whose detection is a heuristic that can false-positive exactly on the machines that fall back. The fallback does not stick: each new pass retries the requested mode, so fixing the driver restores GPU diarization.
 
 There is **no CUDA codepath** for audio.cpp. The C ABI accepts a `"cuda"` backend token, but the pinned audio.cpp release archives ship only `cpu` and `vulkan` library flavours, so this app never selects or loads a CUDA library. NVIDIA hardware is accelerated through Vulkan; that is the supported path.
 
-Packaging places each shipped flavour next to the executable as
-`audiocpp-libs/cpu/` and `audiocpp-libs/vulkan/`; the loader picks the
-directory matching the autodetected backend (single-variant and development
-installs keep working via the flat layout, and the `AUDIOCPP_LIBRARY_PATH`
-environment variable still overrides everything).
+On Windows, packaging stages a single flat Vulkan-flavoured `audiocpp.dll` (plus the MSVC runtime) next to the executable; the Vulkan flavour also registers the CPU backend, so the CPU fallback needs no second library. The loader additionally probes a per-variant `audiocpp-libs/cpu|vulkan/` layout for multi-variant and development installs, and the `AUDIOCPP_LIBRARY_PATH` environment variable overrides everything. On Linux and macOS no audio.cpp library is packaged, so diarization degrades to the `no_runtime` state there (see [RUNNING_LINUX.md](RUNNING_LINUX.md)).
 
 Downloaded models are backend-agnostic GGUF files: every library variant
 loads the same catalog, so switching the compute backend (or moving a model
@@ -51,4 +51,4 @@ The transcribe.cpp `macos-arm64-metal` lane provides Metal acceleration at runti
 
 ### Windows
 
-GPU drivers must provide `vulkan-1.dll` (the system Vulkan loader). It is never vendored into the installer; the transcribe.cpp runtime resolves it at execution. See [RUNNING_WINDOWS.md](RUNNING_WINDOWS.md) for staging and the VC++ Redistributable requirement.
+GPU drivers must provide `vulkan-1.dll` (the system Vulkan loader). It is never vendored into the installer; the transcribe.cpp and audio.cpp runtimes resolve it at execution. See [RUNNING_WINDOWS.md](RUNNING_WINDOWS.md) for staging and the VC++ Redistributable requirement.

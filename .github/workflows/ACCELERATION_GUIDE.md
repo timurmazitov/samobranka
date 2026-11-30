@@ -9,7 +9,7 @@ The application itself compiles CPU-only on every platform: there are no compile
 | Component | Acceleration | How it is chosen | Distribution baseline |
 | --- | --- | --- | --- |
 | **Transcription (transcribe.cpp)** | Vulkan or CPU (Metal on macOS) | Staged prebuilt runtime; compute mode Auto / Vulkan / CPU in settings; driver-provided system Vulkan loader | AVX2-capable x64 CPU; AVX-512 disabled |
-| **Diarization (audio.cpp)** | Vulkan or CPU | Loaded at runtime, backend autodetected; packaged as `audiocpp-libs/cpu|vulkan` | — |
+| **Diarization (audio.cpp)** | Vulkan or CPU | Loaded at runtime; follows the shared compute mode (Auto / Vulkan / CPU in settings) with one CPU retry + toast when the requested backend fails at session creation; Windows packages stage a flat Vulkan-flavour `audiocpp.dll` (the per-variant `audiocpp-libs/cpu\|vulkan` layout is a loader-supported dev/multi-variant option, not what CI ships) | — |
 | **Summaries (llama-helper sidecar)** | CPU; optional `metal`/`cuda`/`vulkan` Cargo features | Built per platform in CI (see below) | — |
 
 No workflow installs a Vulkan SDK for the Tauri app, and `vulkan-1.dll` / `libvulkan.so` are never vendored: the transcribe.cpp runtime resolves the Vulkan loader from the system (installed with GPU drivers). Without a usable driver the engine falls back to CPU with a user-facing warning. CUDA is not a CI configuration; see [docs/GPU_ACCELERATION.md](../../docs/GPU_ACCELERATION.md) for the runtime model.

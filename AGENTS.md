@@ -6,7 +6,7 @@ These instructions apply to AI coding agents working in this repository.
 
 - Samobranka is a desktop application for recording meetings, transcribing audio, and generating summaries.
 - The supported app lives in `frontend/`: Next.js/React provides the UI, and the Rust/Tauri core handles native behavior, audio, persistence, transcription, and summary orchestration.
-- Local transcription uses a single engine: transcribe.cpp (provider `transcribeCpp`, runtime compute modes auto/vulkan/cpu; GGUF model catalog). Diarization is a separate, provider-independent stage performed by the audio.cpp library (Nemotron model). Summaries use the configured local or cloud provider; do not assume every provider runs locally.
+- Local transcription uses a single engine: transcribe.cpp (provider `transcribeCpp`, runtime compute modes auto/vulkan/cpu; GGUF model catalog). Diarization is a separate, provider-independent stage performed by the audio.cpp library (Nemotron model). The compute-mode setting is shared by both engines, and a diarization pass whose requested backend fails at session creation falls back to CPU once with a `diarization-backend-warning` toast. Summaries use the configured local or cloud provider; do not assume every provider runs locally.
 - Frontend code invokes Tauri commands; Rust emits events that update frontend state. Preserve existing command contracts, event payloads, and state ownership.
 
 See [architecture and audio pipeline](docs/architecture.md), including [frontend/native communication](docs/architecture.md#frontend-and-native-communication) and [model management](docs/architecture.md#transcription-and-model-management).
