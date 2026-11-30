@@ -45,7 +45,7 @@ pub use catalog::{ModelInfo, ModelSpec, ModelStatus, ModelTask};
 pub use commands::*;
 pub use engine::{
     load_native_engine, AudioCppEngine, AudioCppModel, DiarizationOutput, NativeAudioCppEngine,
-    DIAR_TASK, MIN_SAMPLES, OFFLINE_MODE, SAMPLE_RATE,
+    SessionBackends, DIAR_TASK, MIN_SAMPLES, OFFLINE_MODE, SAMPLE_RATE,
 };
 pub use error::{AbiVersion, AudioCppError, Status};
 pub use models::{AudioCppModelManager, CancelDownloadOutcome};

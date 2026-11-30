@@ -19,7 +19,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use super::engine::{AudioCppEngine, AudioCppModel, OFFLINE_MODE, SAMPLE_RATE};
+use super::engine::{AudioCppEngine, AudioCppModel, SessionBackends, OFFLINE_MODE, SAMPLE_RATE};
 use super::error::AudioCppError;
 
 /// The work one session thread performs.
@@ -58,6 +58,10 @@ pub struct SessionThread<O: Send + 'static> {
     pub family: String,
     /// Whether the model can run the task in offline mode.
     pub supports_offline: bool,
+    /// The requested and actual compute backends of the session created at
+    /// load; `None` when the model failed the capability query, so no
+    /// session was created.
+    pub backends: Option<SessionBackends>,
 }
 
 /// Why a session thread could not be started or could not load its model.
@@ -121,6 +125,7 @@ impl<O: Send + 'static> SessionThread<O> {
             join: Mutex::new(Some(join)),
             family: metadata.family,
             supports_offline: metadata.supports_offline,
+            backends: metadata.backends,
         })
     }
 
@@ -201,6 +206,7 @@ impl std::error::Error for SessionRequestError {}
 struct SessionMetadata {
     family: String,
     supports_offline: bool,
+    backends: Option<SessionBackends>,
 }
 
 fn run_session_thread<T: SessionTask>(
@@ -225,10 +231,26 @@ fn run_session_thread<T: SessionTask>(
             return;
         }
     };
+    // The session is created eagerly, at load, on the thread that will run
+    // it, so a dead GPU backend falls back to CPU before inference starts.
+    // A model that cannot run the task gets no session: the capability gate
+    // rejects it with an actionable message.
+    let backends = if supports_offline {
+        match model.prepare_diar_session() {
+            Ok(backends) => Some(backends),
+            Err(error) => {
+                let _ = ready.send(Err(error.to_string()));
+                return;
+            }
+        }
+    } else {
+        None
+    };
     if ready
         .send(Ok(SessionMetadata {
             family,
             supports_offline,
+            backends,
         }))
         .is_err()
     {

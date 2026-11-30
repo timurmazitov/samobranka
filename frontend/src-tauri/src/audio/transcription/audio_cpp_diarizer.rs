@@ -93,6 +93,20 @@ impl SessionTask for DiarTask {
 
 type Session = SessionThread<DiarizationOutput>;
 
+/// The compute-backend report of a loaded diarizer: the backend the
+/// diarization session was requested on and the backend it actually runs
+/// on, as `AudioCppBackend::session_token()` strings ("vulkan" / "cpu").
+/// They differ when session creation fell back to CPU; the pass layer
+/// turns that into the `diarization-backend-warning` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiarizationBackendReport {
+    /// The backend the saved compute mode asked for (in `auto`, the
+    /// autodetected backend that was attempted first).
+    pub requested: &'static str,
+    /// The backend of the live session.
+    pub actual: &'static str,
+}
+
 /// audioCpp diarizer backed by the audio.cpp engine.
 ///
 /// The engine model and its session live on a dedicated thread
@@ -101,6 +115,7 @@ pub struct AudioCppDiarizer {
     model_name: String,
     session: Mutex<Option<Session>>,
     loaded: AtomicBool,
+    backend_report: DiarizationBackendReport,
 }
 
 impl std::fmt::Debug for AudioCppDiarizer {
@@ -136,6 +151,11 @@ impl AudioCppDiarizer {
                 family,
             });
         }
+        // A model that passed the capability gate has its session created
+        // at load, so the backend report is always present here.
+        let backends = session
+            .backends
+            .expect("a supported model has its diarization session created at load");
 
         info!(
             "audioCpp diarization model '{}' loaded (family '{}'), supports {} / {}",
@@ -146,6 +166,10 @@ impl AudioCppDiarizer {
             model_name,
             session: Mutex::new(Some(session)),
             loaded: AtomicBool::new(true),
+            backend_report: DiarizationBackendReport {
+                requested: backends.requested.session_token(),
+                actual: backends.actual.session_token(),
+            },
         })
     }
 
@@ -164,6 +188,14 @@ impl AudioCppDiarizer {
     /// The configured model id (stable catalog name).
     pub fn model_name(&self) -> &str {
         &self.model_name
+    }
+
+    /// The requested and actual compute backends of the live session;
+    /// `requested != actual` means session creation fell back to CPU at
+    /// load. The pass layer warns about that on the
+    /// `diarization-backend-warning` channel.
+    pub fn backend_report(&self) -> DiarizationBackendReport {
+        self.backend_report
     }
 
     fn model_is_loaded(&self) -> bool {
@@ -239,13 +271,15 @@ mod tests {
     use std::sync::Mutex as StdMutex;
 
     use super::*;
-    use crate::audio_cpp_engine::engine::SAMPLE_RATE;
+    use crate::audio_cpp_engine::backend::AudioCppBackend;
+    use crate::audio_cpp_engine::engine::{SessionBackends, SAMPLE_RATE};
     use crate::audio_cpp_engine::error::Status;
 
     /// What the fake model observed, shared with the test.
     #[derive(Default)]
     struct Calls {
         supports: Vec<(String, String)>,
+        prepares: Vec<std::thread::ThreadId>,
         sample_rates: Vec<i32>,
         audio_lengths: Vec<usize>,
         threads: Vec<std::thread::ThreadId>,
@@ -258,6 +292,7 @@ mod tests {
         supports_diar_offline: bool,
         run_error: Option<String>,
         output: DiarizationOutput,
+        backends: SessionBackends,
         ran: Arc<AtomicBool>,
         calls: Arc<StdMutex<Calls>>,
     }
@@ -276,6 +311,10 @@ mod tests {
                         confidence: 0.95,
                         text: String::new(),
                     }],
+                },
+                backends: SessionBackends {
+                    requested: AudioCppBackend::Cpu,
+                    actual: AudioCppBackend::Cpu,
                 },
                 ran: Arc::new(AtomicBool::new(false)),
                 calls: Arc::new(StdMutex::new(Calls::default())),
@@ -299,6 +338,7 @@ mod tests {
                 supports_diar_offline: self.supports_diar_offline,
                 run_error: self.run_error.clone(),
                 output: self.output.clone(),
+                backends: self.backends,
                 ran: Arc::clone(&self.ran),
                 calls: Arc::clone(&self.calls),
             }))
@@ -310,6 +350,7 @@ mod tests {
         supports_diar_offline: bool,
         run_error: Option<String>,
         output: DiarizationOutput,
+        backends: SessionBackends,
         ran: Arc<AtomicBool>,
         calls: Arc<StdMutex<Calls>>,
     }
@@ -324,6 +365,15 @@ mod tests {
             calls.supports.push((task.to_string(), mode.to_string()));
             calls.threads.push(std::thread::current().id());
             Ok(task == DIAR_TASK && mode == OFFLINE_MODE && self.supports_diar_offline)
+        }
+
+        fn prepare_diar_session(&self) -> Result<SessionBackends, AudioCppError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .prepares
+                .push(std::thread::current().id());
+            Ok(self.backends)
         }
 
         fn diarize(
@@ -403,6 +453,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_session_is_prepared_eagerly_at_load_before_any_request() {
+        let engine = FakeEngine::new("nemotron_3_diar");
+        let diarizer = diarizer(Arc::clone(&engine)).await;
+
+        // No diarize call yet: the session must already exist.
+        assert_eq!(
+            engine.calls().prepares.len(),
+            1,
+            "the session is created once, at load"
+        );
+        assert_eq!(engine.calls().sample_rates.len(), 0, "no inference has run");
+        drop(diarizer);
+    }
+
+    #[tokio::test]
+    async fn reports_the_requested_and_actual_backends_of_the_live_session() {
+        // The fallback fact the pass layer turns into the
+        // diarization-backend-warning event: requested vulkan, running cpu.
+        let mut engine = FakeEngine::new("nemotron_3_diar");
+        Arc::get_mut(&mut engine).unwrap().backends = SessionBackends {
+            requested: AudioCppBackend::Vulkan,
+            actual: AudioCppBackend::Cpu,
+        };
+        let diarizer = diarizer(engine).await;
+
+        let report = diarizer.backend_report();
+        assert_eq!(report.requested, "vulkan");
+        assert_eq!(report.actual, "cpu");
+    }
+
+    #[tokio::test]
+    async fn without_a_fallback_the_reported_backends_match() {
+        let engine = FakeEngine::new("nemotron_3_diar");
+        let diarizer = diarizer(engine).await;
+
+        let report = diarizer.backend_report();
+        assert_eq!(report.requested, "cpu");
+        assert_eq!(report.actual, "cpu");
+    }
+
+    #[tokio::test]
     async fn a_model_without_offline_diarization_support_is_rejected_with_an_actionable_message() {
         // The audio.cpp catalog holds only the Nemotron diarization model;
         // any other artifact (e.g. a stray GGUF from an older install) must
@@ -411,7 +502,7 @@ mod tests {
         Arc::get_mut(&mut engine).unwrap().supports_diar_offline = false;
 
         let error = AudioCppDiarizer::load(
-            engine,
+            engine.clone(),
             "not-a-diarization-model",
             PathBuf::from("/models/not-a-diarization-model.gguf"),
         )
@@ -427,6 +518,10 @@ mod tests {
         }
         let text = error.to_string();
         assert!(text.contains("Nemotron"), "text: {text}");
+        assert!(
+            engine.calls().prepares.is_empty(),
+            "a rejected model gets no session"
+        );
     }
 
     #[tokio::test]
@@ -497,9 +592,14 @@ mod tests {
         let calls = engine.calls();
         let load_thread = calls.load_thread.expect("model was loaded");
         assert!(
-            calls.threads.iter().all(|thread| *thread == load_thread),
-            "all native calls must stay on the load thread; saw {:?} vs {:?}",
+            calls
+                .threads
+                .iter()
+                .chain(calls.prepares.iter())
+                .all(|thread| *thread == load_thread),
+            "all native calls must stay on the load thread; saw {:?} and {:?} vs {:?}",
             calls.threads,
+            calls.prepares,
             load_thread
         );
     }
