@@ -1013,7 +1013,7 @@
     "diarization": {
       "failed": "Не удалось выполнить диаризацию",
       "backendFallback": "Диаризация выполняется на CPU",
-      "backendFallbackDescription": "Запрошенный бэкенд {{requested}} недоступен, поэтому диаризация продолжается на {{actual}} и может занять больше времени."
+      "backendFallbackDescription": "Диаризация продолжается на {{actual}} и может занять больше времени, потому что {{requested}} недоступен."
     },
     "transcriptEdit": {
       "summaryOutdated": "Саммари больше не соответствует исправленному транскрипту."

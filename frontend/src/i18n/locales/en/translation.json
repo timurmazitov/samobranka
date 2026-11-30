@@ -992,7 +992,7 @@
     "diarization": {
       "failed": "Diarization failed",
       "backendFallback": "Diarization is running on CPU",
-      "backendFallbackDescription": "The requested {{requested}} backend is unavailable, so diarization continues on {{actual}} and may take longer."
+      "backendFallbackDescription": "Diarization continues on {{actual}} and may take longer because {{requested}} is unavailable."
     },
     "transcriptEdit": {
       "summaryOutdated": "The summary no longer matches your edited transcript."

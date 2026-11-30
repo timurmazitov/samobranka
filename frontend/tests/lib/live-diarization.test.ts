@@ -220,6 +220,19 @@ describe('showDiarizationBackendWarning', () => {
     ]);
   });
 
+  test('the fallback strings never need the bare «бэкенд»/«backend» noun (glossary)', () => {
+    // GLOSSARY: the bare word «бэкенд» is an _Avoid_ for the compute-backend
+    // term, so the user-facing strings put the token itself in the subject
+    // slot («…потому что {{requested}} недоступен» / "…because {{requested}}
+    // is unavailable") instead of naming a backend.
+    for (const catalog of [en, ru]) {
+      expect(catalog.toasts.diarization.backendFallback).not.toMatch(/бэкенд|backend/i);
+      expect(catalog.toasts.diarization.backendFallbackDescription).not.toMatch(
+        /бэкенд|backend/i,
+      );
+    }
+  });
+
   test('toasts at most once per app session, however many passes fall back', () => {
     const { toast, warning } = recorder();
 
