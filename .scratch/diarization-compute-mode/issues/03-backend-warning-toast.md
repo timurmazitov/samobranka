@@ -4,12 +4,16 @@
 
 **Blocked by:** 02 (фолбэк и отчёт диаризатора о запрошенном/фактическом бэкендах).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Событие `diarization-backend-warning` эмитируется слоем запуска прохода при фолбэке, до начала инференса; payload `{ meeting_id, requested, actual }`.
-- [ ] Без фолбэка (Cpu сразу, `auto` → Cpu, успешный `vulkan`) событие не эмитируется.
-- [ ] Форма существующих событий (`diarization-progress`, `transcript-updated`, `diarization-unavailable`, `speaker-names-reset`) не изменилась; `transcription-warning` остался log-only без слушателя.
-- [ ] Фронтенд: один слушатель в существующем модуле событий диаризации; toast с переведёнными заголовком и описанием (en+ru) из структурированного payload.
-- [ ] Дедуп: второй и последующие фолбэки за сессию приложения — без toast (нативный WARN в логе остаётся на каждый фолбэк).
-- [ ] Юнит-тесты фронтенда по образцу существующих тестов слушателей диаризации: маппинг payload в toast, дедуп «один раз за сессию».
+- [x] Событие `diarization-backend-warning` эмитируется слоем запуска прохода при фолбэке, до начала инференса; payload `{ meeting_id, requested, actual }`.
+- [x] Без фолбэка (Cpu сразу, `auto` → Cpu, успешный `vulkan`) событие не эмитируется.
+- [x] Форма существующих событий (`diarization-progress`, `transcript-updated`, `diarization-unavailable`, `speaker-names-reset`) не изменилась; `transcription-warning` остался log-only без слушателя.
+- [x] Фронтенд: один слушатель в существующем модуле событий диаризации; toast с переведёнными заголовком и описанием (en+ru) из структурированного payload.
+- [x] Дедуп: второй и последующие фолбэки за сессию приложения — без toast (нативный WARN в логе остаётся на каждый фолбэк).
+- [x] Юнит-тесты фронтенда по образцу существующих тестов слушателей диаризации: маппинг payload в toast, дедуп «один раз за сессию».
 - [ ] Ручная проверка в Tauri-приложении на машине без рабочего Vulkan: первый проход — один toast в начале диаризации; второй проход — без toast; режим `cpu` — ни события, ни toast.
+
+## Answer
+
+Реализовано в коммите `4470a3e` (тексты toast — `3c591a3`): константа `DIARIZATION_BACKEND_WARNING_EVENT` + чистый маппер `diarization_backend_warning_event` (fallback → `Some(payload)`, иначе `None`) и эмит в `run_diarization` после `ModelLoadCommitted`, до `Inferring`; ошибки эмита — только `warn!`. Фронтенд: пятый канал в едином наборе слушателей `DiarizationPassStore`, хелпер `showDiarizationBackendWarning` с латчем «один раз за сессию» (+ `resetDiarizationBackendWarningLatch` как тестовый шов), toast sonner `toast.warning` с переведёнными заголовком/описанием (en+ru, токены интерполируются; формулировка без голого «бэкенд» — по глоссарию). Показ и в режиме `auto` сохранён (Q11). Проверка: `cargo test --lib` 825/0; bun-тесты диаризации/i18n 140/140 (после фиксов — 81/81 по затронутым файлам, полный прогон без новых падений). Ручная проверка не выполнялась: нужна Windows-машина без рабочего Vulkan.
