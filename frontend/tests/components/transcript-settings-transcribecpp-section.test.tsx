@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import en from '../../src/i18n/locales/en/translation.json';
 
 // Capture the pristine module exports BEFORE any mock is installed: a Bun
 // module mock persists across test files in one process, so an "original"
@@ -190,6 +191,16 @@ test('the compute-mode selector offers Auto, Vulkan and CPU', async () => {
   expect(text).toContain('Auto');
   expect(text).toContain('Vulkan');
   expect(text).toContain('CPU');
+});
+
+test('the compute-mode selector explains it also drives diarization', async () => {
+  // The shared «режим вычислений» description: the setting covers
+  // transcription and diarization and applies from the next pass.
+  const view = await render('parakeet-ultra-Q8_0');
+
+  const description = en.settingsTranscription.transcribeBackendDescription;
+  expect(description).toBeTruthy();
+  expect(textOf(view)).toContain(description);
 });
 
 test('choosing Vulkan persists the mode through the transcript config save', async () => {

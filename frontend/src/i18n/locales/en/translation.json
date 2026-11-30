@@ -766,6 +766,7 @@
     "transcribeBackendAuto": "Auto",
     "transcribeBackendVulkan": "Vulkan (GPU)",
     "transcribeBackendCpu": "CPU",
+    "transcribeBackendDescription": "Applies to both transcription and speaker diarization; takes effect from the next recording or diarization pass.",
     "diarization": {
       "title": "Speaker diarization",
       "description": "Install this model to label who said what. It works with every transcription provider above."

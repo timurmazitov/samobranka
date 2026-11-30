@@ -38,7 +38,9 @@ pub mod models;
 pub mod session_thread;
 pub mod wrapper;
 
-pub use backend::{autodetect_backend, session_config, AudioCppBackend};
+pub use backend::{
+    autodetect_backend, backend_for_mode, backend_for_saved_mode, session_config, AudioCppBackend,
+};
 pub use catalog::{ModelInfo, ModelSpec, ModelStatus, ModelTask};
 pub use commands::*;
 pub use engine::{

@@ -782,6 +782,7 @@
     "transcribeBackendAuto": "Авто",
     "transcribeBackendVulkan": "Vulkan (GPU)",
     "transcribeBackendCpu": "CPU",
+    "transcribeBackendDescription": "Действует на транскрибацию и диаризацию спикеров; применяется со следующей записи или диаризации.",
     "diarization": {
       "title": "Диаризация спикеров",
       "description": "Установите эту модель, чтобы размечать, кто что сказал. Она работает с любым провайдером транскрибации выше."

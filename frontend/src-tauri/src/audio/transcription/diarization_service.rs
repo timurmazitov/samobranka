@@ -19,6 +19,8 @@ use tauri::{AppHandle, Emitter, Runtime};
 
 use super::audio_cpp_diarizer::{AudioCppDiarizer, DiarizerLoadError};
 use super::diarization::{attribute_segments_to_speakers, SpeakerTurnInterval};
+use super::engine::saved_transcribe_cpp_compute_mode;
+use crate::audio_cpp_engine::backend::backend_for_saved_mode;
 use crate::audio_cpp_engine::catalog::{ModelInfo, ModelStatus, ModelTask};
 use crate::audio_cpp_engine::engine::SAMPLE_RATE;
 use crate::audio_cpp_engine::engine::load_native_engine;
@@ -514,9 +516,14 @@ async fn run_diarization<R: Runtime>(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "diarization model".to_string());
 
+    // The shared compute mode («режим вычислений») is read at the start of
+    // every pass: the engine, model and session live exactly one pass, so a
+    // settings change applies from the next pass with no invalidation code.
+    let backend = backend_for_saved_mode(saved_transcribe_cpp_compute_mode(app).await);
+
     emit_pass_progress(app, meeting_id, DiarizationPhase::ModelLoadStarted);
     let diarizer = tokio::task::spawn_blocking(move || {
-        let engine = load_native_engine().map_err(|error| error.to_string())?;
+        let engine = load_native_engine(backend).map_err(|error| error.to_string())?;
         AudioCppDiarizer::load_blocking(engine, model_name, &path)
             .map_err(|error: DiarizerLoadError| error.to_string())
     })

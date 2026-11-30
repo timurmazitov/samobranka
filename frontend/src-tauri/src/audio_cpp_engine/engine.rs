@@ -16,7 +16,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use super::backend::{autodetect_backend, session_config, AudioCppBackend};
+use super::backend::{session_config, AudioCppBackend};
 use super::error::AudioCppError;
 use super::wrapper::{AudioCpp, AudioCppResult, Model, Request, Session, SpeakerTurn};
 
@@ -66,8 +66,8 @@ pub trait AudioCppModel: Send {
 pub struct NativeAudioCppEngine {
     library: AudioCpp,
     /// The compute backend every session of every model loaded through
-    /// this engine runs on (chosen by `backend::autodetect_backend` and
-    /// mapped to a shipped library variant at load time).
+    /// this engine runs on (chosen by the caller from the saved compute
+    /// mode and mapped to a shipped library variant at load time).
     backend: AudioCppBackend,
 }
 
@@ -93,17 +93,19 @@ impl AudioCppEngine for NativeAudioCppEngine {
     }
 }
 
-/// Loads the native audio.cpp library into an [`AudioCppEngine`].
+/// Loads the native audio.cpp library into an [`AudioCppEngine`] on the
+/// caller-chosen compute backend.
 ///
-/// This is the single place that chooses the compute backend and constructs
-/// the engine; the diarization service loads its model through it. The
-/// backend decision itself is `backend::autodetect_backend`, which is already
-/// limited to the library variants the pinned archives ship.
+/// This is the single place that constructs the engine; the diarization
+/// service picks the backend from the saved compute mode
+/// (`backend::backend_for_saved_mode`) before calling. The backend is mapped
+/// to a shipped library variant at load time.
 ///
 /// Blocking: the dynamic library load and ABI gate are slow. From async code
 /// call this inside `tokio::task::spawn_blocking`.
-pub fn load_native_engine() -> Result<Arc<dyn AudioCppEngine>, AudioCppError> {
-    let backend = autodetect_backend();
+pub fn load_native_engine(
+    backend: AudioCppBackend,
+) -> Result<Arc<dyn AudioCppEngine>, AudioCppError> {
     log::info!(
         "audioCpp compute backend: {} ({})",
         backend.label(),
