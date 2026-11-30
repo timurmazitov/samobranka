@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.5.0] — 2026-11-30
+## [Unreleased]
 
 ### Добавлено
 
@@ -50,7 +50,6 @@
 - User-friendly ошибка сохранения текста реплики: отмена правки, ошибка пустого текста, приватность тоста.
 - Сбой перечитывания окна после удаления больше не отменяет успешное удаление.
 
-[1.5.0]: https://github.com/timurmazitov/samobranka/releases/tag/v1.5.0
 [1.4.0]: https://github.com/timurmazitov/samobranka/releases/tag/v1.4.0
 [1.3.0]: https://github.com/timurmazitov/samobranka/releases/tag/v1.3.0
 [1.2.0]: https://github.com/timurmazitov/samobranka/releases/tag/v1.2.0
