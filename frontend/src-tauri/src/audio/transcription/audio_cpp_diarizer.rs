@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use log::info;
 
+use crate::audio_cpp_engine::backend::AudioCppBackend;
 use crate::audio_cpp_engine::engine::{
     AudioCppEngine, AudioCppModel, DiarizationOutput, DIAR_TASK, MIN_SAMPLES, OFFLINE_MODE,
 };
@@ -95,16 +96,24 @@ type Session = SessionThread<DiarizationOutput>;
 
 /// The compute-backend report of a loaded diarizer: the backend the
 /// diarization session was requested on and the backend it actually runs
-/// on, as `AudioCppBackend::session_token()` strings ("vulkan" / "cpu").
-/// They differ when session creation fell back to CPU; the pass layer
-/// turns that into the `diarization-backend-warning` event.
+/// on. They differ when session creation fell back to CPU; the pass layer
+/// turns that into the `diarization-backend-warning` event, tokenizing the
+/// pair via `AudioCppBackend::session_token()` only at payload construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiarizationBackendReport {
     /// The backend the saved compute mode asked for (in `auto`, the
     /// autodetected backend that was attempted first).
-    pub requested: &'static str,
+    pub requested: AudioCppBackend,
     /// The backend of the live session.
-    pub actual: &'static str,
+    pub actual: AudioCppBackend,
+}
+
+impl DiarizationBackendReport {
+    /// Whether the live session runs on a different backend than the one the
+    /// compute mode requested — i.e. session creation fell back to CPU.
+    pub fn fell_back(&self) -> bool {
+        self.requested != self.actual
+    }
 }
 
 /// audioCpp diarizer backed by the audio.cpp engine.
@@ -167,8 +176,8 @@ impl AudioCppDiarizer {
             session: Mutex::new(Some(session)),
             loaded: AtomicBool::new(true),
             backend_report: DiarizationBackendReport {
-                requested: backends.requested.session_token(),
-                actual: backends.actual.session_token(),
+                requested: backends.requested,
+                actual: backends.actual,
             },
         })
     }
@@ -271,7 +280,6 @@ mod tests {
     use std::sync::Mutex as StdMutex;
 
     use super::*;
-    use crate::audio_cpp_engine::backend::AudioCppBackend;
     use crate::audio_cpp_engine::engine::{SessionBackends, SAMPLE_RATE};
     use crate::audio_cpp_engine::error::Status;
 
@@ -479,8 +487,9 @@ mod tests {
         let diarizer = diarizer(engine).await;
 
         let report = diarizer.backend_report();
-        assert_eq!(report.requested, "vulkan");
-        assert_eq!(report.actual, "cpu");
+        assert_eq!(report.requested, AudioCppBackend::Vulkan);
+        assert_eq!(report.actual, AudioCppBackend::Cpu);
+        assert!(report.fell_back());
     }
 
     #[tokio::test]
@@ -489,8 +498,9 @@ mod tests {
         let diarizer = diarizer(engine).await;
 
         let report = diarizer.backend_report();
-        assert_eq!(report.requested, "cpu");
-        assert_eq!(report.actual, "cpu");
+        assert_eq!(report.requested, AudioCppBackend::Cpu);
+        assert_eq!(report.actual, AudioCppBackend::Cpu);
+        assert!(!report.fell_back());
     }
 
     #[tokio::test]

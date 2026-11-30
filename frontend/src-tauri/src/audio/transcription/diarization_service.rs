@@ -247,16 +247,18 @@ pub struct DiarizationBackendWarningEvent {
 
 /// Maps the diarizer's backend report to the warning event the pass owes, or
 /// `None` when the session runs on the requested backend: no fallback, no
-/// event. Pure so the emit decision and the payload shape are unit-tested
-/// without an `AppHandle`, the same way [`diarization_progress_event`] is.
+/// event. The report's backend enums are compared directly and tokenized
+/// (`AudioCppBackend::session_token()`) only here, at payload construction.
+/// Pure so the emit decision and the payload shape are unit-tested without
+/// an `AppHandle`, the same way [`diarization_progress_event`] is.
 pub fn diarization_backend_warning_event(
     meeting_id: &str,
     report: DiarizationBackendReport,
 ) -> Option<DiarizationBackendWarningEvent> {
-    (report.requested != report.actual).then(|| DiarizationBackendWarningEvent {
+    report.fell_back().then(|| DiarizationBackendWarningEvent {
         meeting_id: meeting_id.to_string(),
-        requested: report.requested.to_string(),
-        actual: report.actual.to_string(),
+        requested: report.requested.session_token().to_string(),
+        actual: report.actual.session_token().to_string(),
     })
 }
 
@@ -598,6 +600,7 @@ async fn run_diarization<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio_cpp_engine::backend::AudioCppBackend;
     use crate::audio_cpp_engine::catalog;
 
     fn model(name: &str, status: ModelStatus) -> ModelInfo {
@@ -801,8 +804,8 @@ mod tests {
         // the warning, with the meeting id and both backend tokens on the wire
         // in the snake_case shape the frontend payload interface declares.
         let report = DiarizationBackendReport {
-            requested: "vulkan",
-            actual: "cpu",
+            requested: AudioCppBackend::Vulkan,
+            actual: AudioCppBackend::Cpu,
         };
 
         let event = diarization_backend_warning_event("meeting-42", report)
@@ -822,15 +825,15 @@ mod tests {
     fn the_requested_backend_running_produces_no_warning_event() {
         // No fallback — an explicit cpu mode, an auto that detected CPU, or a
         // working Vulkan — means no event at all.
-        for token in ["vulkan", "cpu"] {
+        for backend in [AudioCppBackend::Vulkan, AudioCppBackend::Cpu] {
             let report = DiarizationBackendReport {
-                requested: token,
-                actual: token,
+                requested: backend,
+                actual: backend,
             };
 
             assert!(
                 diarization_backend_warning_event("meeting-42", report).is_none(),
-                "no fallback on {token} must not warn"
+                "no fallback on {backend:?} must not warn"
             );
         }
     }
