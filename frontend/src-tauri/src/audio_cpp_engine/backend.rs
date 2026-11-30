@@ -94,8 +94,9 @@ pub fn backend_for_mode(mode: ComputeMode, gpu: GpuType) -> AudioCppBackend {
 pub fn backend_for_saved_mode(mode: ComputeMode) -> AudioCppBackend {
     match mode {
         ComputeMode::Auto => autodetect_backend(),
-        ComputeMode::Vulkan => AudioCppBackend::Vulkan,
-        ComputeMode::Cpu => AudioCppBackend::Cpu,
+        // An explicit mode pins the backend whatever the machine has, so the
+        // GPU type handed to the pure mapping is irrelevant on this path.
+        other => backend_for_mode(other, GpuType::None),
     }
 }
 
