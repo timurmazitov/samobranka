@@ -990,7 +990,9 @@
       "failed": "Download failed: {{name}}"
     },
     "diarization": {
-      "failed": "Diarization failed"
+      "failed": "Diarization failed",
+      "backendFallback": "Diarization is running on CPU",
+      "backendFallbackDescription": "The requested {{requested}} backend is unavailable, so diarization continues on {{actual}} and may take longer."
     },
     "transcriptEdit": {
       "summaryOutdated": "The summary no longer matches your edited transcript."
