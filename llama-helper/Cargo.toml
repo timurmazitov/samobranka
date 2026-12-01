@@ -7,14 +7,21 @@ edition = "2021"
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-llama-cpp-2 = "=0.1.146"
 encoding_rs = "0.8"
+libloading = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 default = []
-metal = ["llama-cpp-2/metal"]
-cuda = ["llama-cpp-2/cuda"]
-vulkan = ["llama-cpp-2/vulkan"]
+# Legacy no-op features: GPU selection is a runtime decision of the dlopen'd
+# llama.cpp runtime now, but CI still passes `--features vulkan`/`metal`
+# until ticket 09 removes those flags. They must stay declared (and empty) so
+# those builds do not hard-fail on an unknown feature.
+metal = []
+cuda = []
+vulkan = []
 
 [profile.release]
 codegen-units = 1

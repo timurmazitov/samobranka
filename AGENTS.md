@@ -29,11 +29,11 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 Use pnpm 9.15.9. Run these commands from `frontend/`:
 
-Before running desktop dev/build commands, complete the [first-run sidecar setup](docs/BUILDING.md#first-run-sidecar-setup). Installing frontend dependencies alone does not stage `llama-helper`.
+Before running desktop dev/build commands, complete the [first-run sidecar setup](docs/BUILDING.md#first-run-sidecar-setup). Installing frontend dependencies alone does not stage `llama-helper`. For summary generation the sidecar also needs the pinned llama.cpp runtime: run `pnpm run stage:llama` once — debug sidecar builds find `frontend/src-tauri/llama-runtime/` through a compile-time workspace fallback, packaged layouts place the runtime next to the sidecar binary, and `LLAMA_RUNTIME_PATH` overrides both.
 
-There are no compile-time GPU build variants for the app: transcription acceleration is a runtime decision of the transcribe.cpp engine (Vulkan through the system loader). The optional GPU features of the `llama-helper` sidecar (`metal`, `cuda`, `vulkan`) are the only compile-time GPU builds in the workspace; building it with `vulkan` requires a Vulkan SDK. See [GPU acceleration](docs/GPU_ACCELERATION.md).
+There are no compile-time GPU build variants for the app: transcription acceleration is a runtime decision of the transcribe.cpp engine (Vulkan through the system loader). Summary inference in the `llama-helper` sidecar dlopens the pinned llama.cpp runtime staged by `pnpm run stage:llama`; its `metal`/`cuda`/`vulkan` cargo features are legacy no-ops kept only so existing CI invocations keep working. See [GPU acceleration](docs/GPU_ACCELERATION.md).
 
-All builds require libclang for `bindgen`; download a current LLVM release into `.tools/` and set `LLVM_CONFIG_PATH`/`LIBCLANG_PATH`. See [local LLVM toolchain](docs/BUILDING.md#local-llvm-toolchain-tools).
+macOS builds require libclang for `bindgen` (pulled in by `coreaudio-sys`); download a current LLVM release into `.tools/` and set `LLVM_CONFIG_PATH`/`LIBCLANG_PATH`. Linux and Windows builds no longer need libclang — the `llama-helper` sidecar stopped compiling llama.cpp from source and dlopens the staged runtime instead. See [local LLVM toolchain](docs/BUILDING.md#local-llvm-toolchain-tools).
 
 | Command | Purpose |
 | --- | --- |
@@ -79,6 +79,7 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 | audio.cpp engine FFI layer (diarization only; native library loading, ABI gate) | [audio_cpp_engine/](frontend/src-tauri/src/audio_cpp_engine/) |
 | audio.cpp diarization model catalog and downloads | [catalog.rs](frontend/src-tauri/src/audio_cpp_engine/catalog.rs), [models.rs](frontend/src-tauri/src/audio_cpp_engine/models.rs), [AudioCppModelManager.tsx](frontend/src/components/AudioCppModelManager.tsx) |
 | Summary providers and orchestration | [summary/](frontend/src-tauri/src/summary/) |
+| llama-helper sidecar: protocol, FFI engine over the pinned llama.cpp runtime (dlopen, ABI gate, inference) | [main.rs](llama-helper/src/main.rs), [ffi.rs](llama-helper/src/ffi.rs), [engine.rs](llama-helper/src/engine.rs), [runtime.rs](llama-helper/src/runtime.rs) |
 | Recording UI and shared frontend state | [page.tsx](frontend/src/app/page.tsx), [SidebarProvider.tsx](frontend/src/components/Sidebar/SidebarProvider.tsx), [RecordingStateContext.tsx](frontend/src/contexts/RecordingStateContext.tsx) |
 | Notes column (permanent meeting list between sidebar and content), its width persistence and layout offsets | [NotesColumn/](frontend/src/components/NotesColumn/), [notes-column-width.ts](frontend/src/lib/notes-column-width.ts), [layout-offset.ts](frontend/src/lib/layout-offset.ts), [meeting-route.ts](frontend/src/lib/meeting-route.ts) |
 | Theme model and store/localStorage bridge, provider, anti-flash script, settings card | [theme.ts](frontend/src/lib/theme.ts), [ThemeContext.tsx](frontend/src/contexts/ThemeContext.tsx), [theme-init.js](frontend/public/theme-init.js), [ThemeSelector.tsx](frontend/src/components/ThemeSelector.tsx) |
