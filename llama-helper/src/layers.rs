@@ -1,14 +1,18 @@
 //! VRAM detection and the GPU layer-count heuristic.
 //!
-//! Ticket 03 keeps the historic heuristic (KV-cache guess from the file size,
-//! 0.5 GB reserve, layer cost from the file size) and the conservative 4 GB
-//! Vulkan VRAM stub; only the *shape* changes — the calculation is now a pure
-//! function ([`estimate_gpu_layers`]) so it can be unit-tested without
-//! hardware. Ticket 04 replaces the VRAM *source* ([`detect_vram_gb`]) with
-//! the real `ggml_backend_dev_memory` reading; the pure function is where
-//! that number plugs in.
+//! The heuristic itself is historic and deliberately unchanged (KV-cache
+//! guess from the file size, 0.5 GB reserve, layer cost from the file size)
+//! and stays a pure function ([`estimate_gpu_layers`]) so it can be
+//! unit-tested without hardware. The VRAM *source* is ggml: free/total
+//! memory of the device the model load will actually offload to, queried
+//! through `ggml_backend_dev_memory` ([`default_gpu_layers`]). The old
+//! conservative "4 GB for Vulkan" stub and the per-backend Metal/CUDA probes
+//! are gone — every backend (Vulkan/Metal/CUDA) enumerates through the same
+//! ggml device registry, so one ggml call covers them all.
 
 use std::path::Path;
+
+use crate::ffi::LlamaRuntime;
 
 /// The outcome of the layer-count heuristic, with the intermediate values the
 /// stderr diagnostics report.
@@ -64,75 +68,23 @@ pub fn estimate_gpu_layers(
     }
 }
 
-/// Detect available VRAM in GB.
-///
-/// Historic behavior kept for ticket 03: Metal/CUDA probes behind the legacy
-/// cargo features, then a conservative 4 GB fallback that also covers Vulkan.
-/// Ticket 04 replaces this with `ggml_backend_dev_memory` on the selected
-/// device.
-pub fn detect_vram_gb() -> f32 {
-    #[cfg(feature = "metal")]
-    {
-        if let Some(vram) = detect_metal_vram() {
-            eprintln!("Metal VRAM detected: {:.2} GB", vram);
-            return vram;
-        }
-    }
-
-    #[cfg(feature = "cuda")]
-    {
-        if let Some(vram) = detect_cuda_vram() {
-            eprintln!("CUDA VRAM detected: {:.2} GB", vram);
-            return vram;
-        }
-    }
-
-    // TODO(ticket 04): Vulkan VRAM detection via ggml_backend_dev_memory.
-    eprintln!("VRAM detection not available, using conservative estimate");
-    4.0 // Conservative fallback
-}
-
-#[cfg(feature = "metal")]
-fn detect_metal_vram() -> Option<f32> {
-    if let Ok(output) = std::process::Command::new("sysctl")
-        .arg("hw.memsize")
-        .output()
-    {
-        if let Ok(stdout) = String::from_utf8(output.stdout) {
-            if let Some(bytes_str) = stdout.split(':').nth(1) {
-                if let Ok(bytes) = bytes_str.trim().parse::<u64>() {
-                    let gb = bytes as f32 / (1024.0 * 1024.0 * 1024.0);
-                    // Assume GPU can use ~60% of system memory on Apple Silicon
-                    return Some(gb * 0.6);
-                }
-            }
-        }
-    }
-    None
-}
-
-#[cfg(feature = "cuda")]
-fn detect_cuda_vram() -> Option<f32> {
-    // Use nvidia-smi to query VRAM
-    if let Ok(output) = std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
-        .output()
-    {
-        if let Ok(stdout) = String::from_utf8(output.stdout) {
-            if let Ok(mb) = stdout.trim().parse::<f32>() {
-                return Some(mb / 1024.0); // Convert MB to GB
-            }
-        }
-    }
-    None
-}
+const GIB: f32 = 1024.0 * 1024.0 * 1024.0;
 
 /// Historic entry point: estimate the model's layer count from its file size
-/// (TODO: use actual model metadata), read the file size, detect VRAM, and
-/// run the pure heuristic — printing the same stderr diagnostics the old
-/// sidecar printed.
-pub fn default_gpu_layers(model_path: &Path, context_size: u32) -> u32 {
-    let vram = detect_vram_gb();
+/// (TODO: use actual model metadata), read the file size, query the real
+/// free VRAM of the selected GPU device, and run the pure heuristic —
+/// printing the stderr diagnostics.
+pub fn default_gpu_layers(runtime: &LlamaRuntime, model_path: &Path, context_size: u32) -> u32 {
+    // The device the model load will offload to (default params:
+    // devices = NULL, main_gpu = 0 → the first registered GPU). Its free
+    // memory — read now, at model-load time — is the heuristic's VRAM
+    // budget; a CPU-only machine gets 0 and stays on the CPU.
+    let gpu = runtime.selected_gpu_device();
+    let vram = gpu
+        .as_ref()
+        .map(|device| device.memory_free as f32 / GIB)
+        .unwrap_or(0.0);
+
     // TODO: Use actual model metadata instead of heuristics
     // Heuristic: Estimate total layers based on file size
     // 7B models (Q4) are ~4.1GB and have ~32-35 layers
@@ -150,9 +102,21 @@ pub fn default_gpu_layers(model_path: &Path, context_size: u32) -> u32 {
         return 0;
     }
 
-    // Safety buffer (500MB) for OS/Display
     eprintln!("📊 VRAM Analysis:");
-    eprintln!("   • Available: {:.2} GB", vram);
+    match &gpu {
+        Some(device) => {
+            eprintln!("   • Device: {} (backend {})", device.name, device.backend);
+            eprintln!(
+                "   • VRAM free/total: {:.2} / {:.2} GB",
+                device.memory_free as f32 / GIB,
+                device.memory_total as f32 / GIB
+            );
+        }
+        None => {
+            eprintln!("   • Device: none — no GPU registered, 0.00 GB available");
+        }
+    }
+    // Safety buffer (500MB) for OS/Display
     eprintln!("   • Safe Limit: {:.2} GB", estimate.safe_vram_gb);
     eprintln!("   • Model Weights: {:.2} GB", estimate.file_size_gb);
     eprintln!(
@@ -241,6 +205,33 @@ mod tests {
         let estimate = estimate_gpu_layers(0.0, 33, 8.0, 2048);
         assert_eq!(estimate.layers, 0);
         assert_eq!(estimate.file_size_gb, 0.0);
+    }
+
+    #[test]
+    fn vram_exactly_at_the_reserve_means_cpu_only() {
+        // safe = 0.5 - 0.5 = 0.0 → the `<= 0.0` guard, not a single layer.
+        let estimate = estimate_gpu_layers(4.0, 33, 0.5, 2048);
+        assert_eq!(estimate.layers, 0);
+        assert_eq!(estimate.safe_vram_gb, 0.0);
+    }
+
+    #[test]
+    fn zero_model_layers_means_cpu_only() {
+        // Guards the division by model_layers in the per-layer cost.
+        let estimate = estimate_gpu_layers(4.0, 0, 8.0, 2048);
+        assert_eq!(estimate.layers, 0);
+    }
+
+    #[test]
+    fn exact_fit_floor_boundary() {
+        // All values exactly representable in f32: 3 GiB file, 32 layers,
+        // 1000 ctx → kv = 0.25, per-layer = 3.25/32 = 0.1015625 GiB.
+        // safe = 1.015625 = exactly 10 layers' worth → 10, not 9 or 11.
+        let exact = estimate_gpu_layers(3.0, 32, 1.515625, 1000);
+        assert_eq!(exact.layers, 10);
+        // A hair below the exact fit drops one layer.
+        let below = estimate_gpu_layers(3.0, 32, 1.515625 - 0.0001, 1000);
+        assert_eq!(below.layers, 9);
     }
 
     #[test]

@@ -436,14 +436,14 @@ pub struct DeviceInfo {
 }
 
 /// A loaded, ABI-gated llama.cpp runtime: `libllama` + the ggml registry
-/// with all backend modules loaded from the same directory. The `_ggml`
+/// with all backend modules loaded from the same directory. The `ggml`
 /// handle is kept for the process lifetime (the registered devices and the
-/// loaded modules belong to it); tickets 04/06/07 re-expose it together
-/// with [`enumerate_devices`] for the VRAM probe and the
-/// requested-vs-actual backend report.
+/// loaded modules belong to it); the device enumeration is re-exposed
+/// through [`LlamaRuntime::devices`] for the VRAM probe (ticket 04) and the
+/// requested-vs-actual backend report (tickets 06/07).
 pub struct LlamaRuntime {
     pub api: Arc<LlamaApi>,
-    _ggml: GgmlApi,
+    ggml: GgmlApi,
 }
 
 impl LlamaRuntime {
@@ -527,8 +527,22 @@ impl LlamaRuntime {
 
         Ok(LlamaRuntime {
             api: Arc::new(api),
-            _ggml: ggml,
+            ggml,
         })
+    }
+
+    /// Re-enumerates the registered devices. Fresh on every call so
+    /// `memory_free` reflects the moment of the query (free VRAM shrinks
+    /// once a model is loaded), not the process start.
+    pub fn devices(&self) -> Vec<DeviceInfo> {
+        enumerate_devices(&self.ggml)
+    }
+
+    /// The device a model load will offload to ([`select_gpu_device`]),
+    /// with its current free/total memory; None on a CPU-only machine.
+    pub fn selected_gpu_device(&self) -> Option<DeviceInfo> {
+        let devices = self.devices();
+        select_gpu_device(&devices).cloned()
     }
 }
 
@@ -538,6 +552,19 @@ impl Drop for LlamaRuntime {
         // gone by now (ModelState drops them first).
         unsafe { (self.api.backend_free)() };
     }
+}
+
+/// The GPU device a model load will offload to when `llama_model_params`
+/// keeps the defaults (`devices = NULL`, `main_gpu = 0`): the first
+/// GPU/iGPU device in ggml registry order (llama-model.cpp enumerates
+/// `ggml_backend_dev_count()` in the same order). Pure, for testing; the
+/// VRAM probe must query this exact device so the heuristic and the model
+/// agree on where the layers go.
+pub fn select_gpu_device(devices: &[DeviceInfo]) -> Option<&DeviceInfo> {
+    devices.iter().find(|device| {
+        device.device_type == GGML_BACKEND_DEVICE_TYPE_GPU
+            || device.device_type == GGML_BACKEND_DEVICE_TYPE_IGPU
+    })
 }
 
 /// Enumerates the registered devices with their backend names and memory.
@@ -673,6 +700,76 @@ mod tests {
         assert_eq!(GGML_BACKEND_DEVICE_TYPE_CPU, 0);
         assert_eq!(GGML_BACKEND_DEVICE_TYPE_GPU, 1);
         assert_eq!(GGML_BACKEND_DEVICE_TYPE_IGPU, 2);
+    }
+
+    fn device(name: &str, device_type: c_int, backend: &str) -> DeviceInfo {
+        DeviceInfo {
+            name: name.to_string(),
+            device_type,
+            backend: backend.to_string(),
+            memory_free: 0,
+            memory_total: 0,
+        }
+    }
+
+    #[test]
+    fn gpu_selection_finds_nothing_without_devices() {
+        assert!(select_gpu_device(&[]).is_none());
+    }
+
+    #[test]
+    fn gpu_selection_finds_nothing_on_a_cpu_only_machine() {
+        let devices = vec![device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU")];
+        assert!(select_gpu_device(&devices).is_none());
+    }
+
+    #[test]
+    fn gpu_selection_picks_the_gpu_next_to_the_cpu_device() {
+        // Both registry orders occur in practice (module load order).
+        let gpu_first = vec![
+            device("Vulkan0", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
+            device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
+        ];
+        let cpu_first = vec![
+            device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
+            device("Vulkan0", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
+        ];
+        assert_eq!(
+            select_gpu_device(&gpu_first).map(|d| d.name.as_str()),
+            Some("Vulkan0")
+        );
+        assert_eq!(
+            select_gpu_device(&cpu_first).map(|d| d.name.as_str()),
+            Some("Vulkan0")
+        );
+    }
+
+    #[test]
+    fn gpu_selection_accepts_an_integrated_gpu() {
+        let devices = vec![
+            device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
+            device("Intel(R) Graphics", GGML_BACKEND_DEVICE_TYPE_IGPU, "Vulkan"),
+        ];
+        assert_eq!(
+            select_gpu_device(&devices).map(|d| d.name.as_str()),
+            Some("Intel(R) Graphics")
+        );
+    }
+
+    #[test]
+    fn gpu_selection_takes_the_first_gpu_in_registry_order() {
+        // With `devices = NULL, main_gpu = 0` a model load offloads to the
+        // first GPU device the registry enumerates; the heuristic must query
+        // the same one.
+        let devices = vec![
+            device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
+            device("Vulkan0", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
+            device("Vulkan1", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
+        ];
+        assert_eq!(
+            select_gpu_device(&devices).map(|d| d.name.as_str()),
+            Some("Vulkan0")
+        );
     }
 
     #[test]

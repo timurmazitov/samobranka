@@ -87,9 +87,9 @@ impl ModelState {
 
         eprintln!("📥 Loading model: {}", model_path.display());
 
-        // Detect GPU layers (historic heuristic; ticket 04 wires the real
-        // VRAM reading into the same call).
-        let gpu_layers = layers::default_gpu_layers(&model_path, context_size);
+        // GPU layers from the historic heuristic fed with the real free VRAM
+        // of the device this load will offload to (ggml_backend_dev_memory).
+        let gpu_layers = layers::default_gpu_layers(&self.runtime, &model_path, context_size);
 
         let model = Model::load(&self.runtime.api, &model_path, gpu_layers)
             .with_context(|| format!("unable to load model at {:?}", model_path))?;
