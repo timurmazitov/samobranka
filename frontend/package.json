@@ -12,6 +12,7 @@
         "tauri:dev": "tauri dev",
         "tauri:build": "tauri build",
         "stage:transcribe": "node scripts/stage-transcribe-native.mjs",
+        "stage:llama": "node scripts/stage-llama-native.mjs",
         "lint": "next lint"
     },
     "dependencies": {
