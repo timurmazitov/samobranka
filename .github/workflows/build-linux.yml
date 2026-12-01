@@ -162,8 +162,9 @@ jobs:
 
       # No Vulkan SDK / OpenBLAS install: the only transcription engine
       # (transcribe.cpp) loads its prebuilt runtime at execution and uses the
-      # driver-provided system Vulkan loader, and the llama-helper below
-      # builds CPU-only. See docs/GPU_ACCELERATION.md (runtime Vulkan model).
+      # driver-provided system Vulkan loader, and the llama-helper sidecar
+      # below likewise dlopens its staged runtime — no compile-time GPU
+      # toolchain. See docs/GPU_ACCELERATION.md (runtime Vulkan model).
 
       - name: Install dependencies (Ubuntu 24.04)
         if: github.event.inputs.ubuntu-version == 'ubuntu-24.04'
@@ -193,11 +194,24 @@ jobs:
           cd frontend
           pnpm install --frozen-lockfile
 
+      - name: Stage llama.cpp runtime for bundling
+        # The script self-selects the ubuntu-vulkan-x64 lane and hash-pins
+        # the archive. (No runtime-dir bundling mechanism exists for Linux
+        # yet — the same pre-existing gap as transcribecpp-runtime; the staged
+        # tree is still verified here so a broken pin fails before bundling.)
+        working-directory: frontend
+        run: pnpm run stage:llama
+
+      - name: Verify llama.cpp runtime staging
+        working-directory: frontend
+        run: pnpm run stage:llama --verify
+
       - name: Build llama-helper sidecar
         run: |
-          echo "Building llama-helper sidecar (CPU mode)..."
-          # llama.cpp's bundled cpp-httplib does not compile against OpenSSL 4 (const X509_NAME); the helper never uses HTTPS, so build it without OpenSSL.
-          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE cargo build --release -p llama-helper
+          echo "Building llama-helper sidecar..."
+          # The sidecar dlopens the staged llama.cpp runtime at execution;
+          # there is nothing to compile but Rust.
+          cargo build --release -p llama-helper
           
           # Copy binary to binaries directory
           mkdir -p frontend/src-tauri/binaries

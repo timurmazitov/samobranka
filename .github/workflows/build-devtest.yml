@@ -94,35 +94,13 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Configure portable Windows native build
-        id: windows-portability
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $cmakeHook = (Join-Path $env:GITHUB_WORKSPACE ".github/force-portable-ggml.cmake").Replace('\', '/')
-          "CMAKE_PROJECT_INCLUDE=$cmakeHook" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "RUSTFLAGS=-C target-cpu=x86-64-v2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-          # The verifier checks the llama-helper sidecar's ggml CMake cache.
-          # The sidecar is built without an explicit --target, so its cache
-          # lands in the host target/release directory.
-          $buildDirectory = "target/release"
-          $configPath = (Join-Path $env:RUNNER_TEMP "tauri.windows-portable.conf.json").Replace('\', '/')
-          @{
-            build = @{
-              beforeBundleCommand = @{
-                script = "node .github/verify-portable-ggml.cjs $buildDirectory"
-                cwd = $env:GITHUB_WORKSPACE
-              }
-            }
-          } | ConvertTo-Json -Depth 4 | Set-Content -Path $configPath -Encoding utf8
-          "args=--config `"$configPath`"" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          prefix-key: ${{ runner.os == 'Windows' && 'windows-portable-v1' || 'v0-rust' }}
+          # Single namespace: the portable-build flag segregation went away
+          # together with the static llama.cpp build (see build.yml).
+          prefix-key: v0-rust
           key: ${{ matrix.platform }}-${{ matrix.target }}
 
       # Platform-specific dependencies
@@ -145,24 +123,43 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libx11-dev libxtst-dev libxrandr-dev fuse libfuse2
 
-      # No Vulkan SDK on Linux: the only transcription engine (transcribe.cpp)
-      # loads its prebuilt runtime at execution and uses the driver-provided
-      # system Vulkan loader; the Linux llama-helper below builds CPU-only.
-
-      # The Windows Vulkan SDK stays: it is a compile-time requirement of the
-      # llama-helper sidecar's Vulkan build below (the Tauri app itself no
-      # longer compiles any GPU backend).
-      - name: Install Vulkan SDK (Windows)
-        if: contains(matrix.platform, 'windows')
-        uses: humbletim/install-vulkan-sdk@v1.2
-        with:
-          version: 1.4.309.0
-          cache: true
-
+      # No Vulkan SDK anywhere: the app compiles CPU-only Rust and loads the
+      # staged llama.cpp / transcribe.cpp / audio.cpp runtimes at execution;
+      # GPU selection is a runtime decision of those engines.
       - name: Install frontend dependencies
         run: |
           cd frontend
           pnpm install --frozen-lockfile
+
+      - name: Stage llama.cpp runtime for bundling
+        # The script self-selects the lane (ubuntu-vulkan-x64 / win-vulkan-x64
+        # / macos-arm64) and hash-pins the archive; tauri.windows.conf.json
+        # maps frontend/src-tauri/llama-runtime into the Windows install root
+        # (on Linux/macOS no runtime-dir bundling mechanism exists yet — the
+        # same pre-existing gap as transcribecpp-runtime).
+        working-directory: frontend
+        run: pnpm run stage:llama
+
+      - name: Verify llama.cpp runtime staging
+        working-directory: frontend
+        run: pnpm run stage:llama --verify
+
+      - name: Source the llama.cpp MIT license (Windows)
+        # The win-vulkan zip ships LICENSE-LLVM-OpenMP but not the MIT
+        # LICENSE (upstream packaging quirk, see scripts/stage-llama-native.mjs),
+        # so Windows packaging sources the MIT text from the pinned v1.1.0 tag,
+        # hash-pinned like the runtime archives.
+        if: contains(matrix.platform, 'windows')
+        shell: pwsh
+        run: |
+          $licensePath = "frontend/src-tauri/llama-runtime/LICENSE"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.1.0/LICENSE" -OutFile $licensePath
+          $hash = (Get-FileHash $licensePath -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d") {
+            Write-Error "llama.cpp MIT LICENSE SHA-256 mismatch: $hash"
+            exit 1
+          }
+          Write-Host "llama.cpp MIT LICENSE staged at $licensePath"
 
       # macOS signing setup
       - name: Import Apple Developer Certificate
@@ -194,21 +191,9 @@ jobs:
         run: |
           echo "Building llama-helper sidecar..."
 
-          # Determine llama-helper features based on platform
-          LLAMA_FEATURES=""
-          if [[ "${{ matrix.platform }}" == *"macos"* ]]; then
-            LLAMA_FEATURES="--features metal"
-            echo "Using Metal GPU acceleration for macOS"
-          elif [[ "${{ matrix.platform }}" == *"windows"* ]]; then
-            LLAMA_FEATURES="--features vulkan"
-            echo "Using Vulkan GPU acceleration for Windows"
-          else
-            echo "Using CPU-only mode for Linux"
-          fi
-
-          # Build llama-helper from workspace root
-          # llama.cpp's bundled cpp-httplib does not compile against OpenSSL 4 (const X509_NAME); the helper never uses HTTPS, so build it without OpenSSL.
-          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE cargo build --release -p llama-helper $LLAMA_FEATURES
+          # The sidecar dlopens the staged llama.cpp runtime at execution;
+          # there is nothing to compile but Rust.
+          cargo build --release -p llama-helper
 
           # Determine binary extension
           EXT=""
@@ -246,7 +231,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: ${{ matrix.args }} ${{ steps.windows-portability.outputs.args }}
+          args: ${{ matrix.args }}
 
       # Build step (without code signing - updater signing only)
       - name: Build Tauri app (unsigned)
@@ -264,7 +249,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: ${{ matrix.args }} ${{ steps.windows-portability.outputs.args }}
+          args: ${{ matrix.args }}
 
       # Linux post-build processing
       - name: Remove libwayland-client.so from AppImage

@@ -13,7 +13,7 @@ jobs:
           - platform: "macos-latest" # for Apple Silicon only (M1 and above)
             args: "--target aarch64-apple-darwin"
             target: "aarch64-apple-darwin"
-          - platform: "ubuntu-22.04" # Build Linux release packages with Vulkan
+          - platform: "ubuntu-22.04" # Build Linux release packages (GPU via the staged runtime)
             args: "--bundles deb,appimage"
             target: "x86_64-unknown-linux-gnu"
           - platform: "windows-latest"
