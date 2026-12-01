@@ -1,0 +1,3 @@
+=== llvmpipe (GGML_VK_VISIBLE_DEVICES=0) ===
+/bin/bash: line 1: 22818 Aborted                    GGML_VK_VISIBLE_DEVICES=0 LD_LIBRARY_PATH=. timeout 900 ./llama-completion -m "$M" -p "The capital of France is" -n 32 --no-display-prompt 2> /tmp/opencode/slv05-cli-vk.err
+exit=134

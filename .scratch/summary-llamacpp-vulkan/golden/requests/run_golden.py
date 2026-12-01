@@ -11,7 +11,7 @@ FinalLanguageAction::ReturnEnglish (processor.rs:100-111), so pass-1 is final.
 clean_llm_markdown_detailed (processor.rs:22-49) is replicated for the text
 fed into the second pass and stored as the .md artifacts.
 
-Usage: run_golden.py <engine-label> <binary> <requests_dir> <out_dir> [extra_env...]
+Usage: run_golden.py <engine-label> <binary> <requests_dir> <out_dir> [--only=name] [extra_env...]
 """
 import json
 import os
@@ -84,7 +84,11 @@ def speed_from_stderr(stderr_text: str) -> list[str]:
 
 def main() -> None:
     engine, binary, requests_dir, out_dir = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
-    extra_env = dict(kv.split("=", 1) for kv in sys.argv[5:])
+    args = sys.argv[5:]
+    only = next((a.split("=", 1)[1] for a in args if a.startswith("--only=")), None)
+    pass1_only = "--pass1-only" in args
+    extra_env = dict(kv.split("=", 1) for kv in args
+                     if not kv.startswith("--only=") and kv != "--pass1-only")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     env = os.environ.copy()
@@ -97,6 +101,8 @@ def main() -> None:
     try:
         for req_path in sorted(requests_dir.glob("*.pass1.json")):
             name = req_path.name[: -len(".pass1.json")]
+            if only and name != only:
+                continue
             request = json.loads(req_path.read_text(encoding="utf-8"))
             run_meta = {}
 
@@ -107,7 +113,7 @@ def main() -> None:
             run_meta["pass1"] = {"wall_s": round(elapsed, 2), "chars": len(pass1)}
             print(f"[{engine}] {name} pass1: {elapsed:.1f}s, {len(pass1)} chars", flush=True)
 
-            if name in NON_ENGLISH:
+            if name in NON_ENGLISH and not pass1_only:
                 norm_req = build_normalize_request(pass1, request["model_path"])
                 (out_dir / f"{name}.{engine}.normalize.request.json").write_text(
                     json.dumps(norm_req, ensure_ascii=False), encoding="utf-8")
