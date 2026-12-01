@@ -91,60 +91,64 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Configure portable Windows native build
-        id: windows-portability
-        shell: pwsh
-        env:
-          PORTABLE_BUILD_PROFILE: ${{ steps.build-profile.outputs.profile }}
-        run: |
-          $cmakeHook = (Join-Path $env:GITHUB_WORKSPACE ".github/force-portable-ggml.cmake").Replace('\', '/')
-          "CMAKE_PROJECT_INCLUDE=$cmakeHook" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "RUSTFLAGS=-C target-cpu=x86-64-v2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-          # The verifier checks the llama-helper sidecar's ggml CMake cache;
-          # the sidecar builds without an explicit --target, so its cache
-          # lands in the host target/<profile> directory.
-          $buildDirectory = "target/$env:PORTABLE_BUILD_PROFILE"
-          $configPath = (Join-Path $env:RUNNER_TEMP "tauri.windows-portable.conf.json").Replace('\', '/')
-          @{
-            build = @{
-              beforeBundleCommand = @{
-                script = "node .github/verify-portable-ggml.cjs $buildDirectory"
-                cwd = $env:GITHUB_WORKSPACE
-              }
-            }
-          } | ConvertTo-Json -Depth 4 | Set-Content -Path $configPath -Encoding utf8
-          "args=--config `"$configPath`"" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          prefix-key: windows-portable-v1
+          # Single namespace: the portable-build flag segregation went away
+          # together with the static llama.cpp build (see build.yml).
+          prefix-key: v0-rust
           key: windows-x64-v2
 
       # No Vulkan SDK install or vulkan-1.dll bundling for the Tauri app:
       # the only transcription engine (transcribe.cpp) loads its prebuilt
       # runtime at execution and uses the driver-provided system Vulkan
       # loader (vulkan-1.dll is never vendored; see
-      # frontend/scripts/stage-transcribe-native.mjs). llama-helper below
-      # builds CPU-only.
+      # frontend/scripts/stage-transcribe-native.mjs). The llama-helper
+      # sidecar likewise dlopens its staged runtime — no compile-time GPU
+      # toolchain anywhere.
 
       - name: Install frontend dependencies
         run: |
           cd frontend
           pnpm install --frozen-lockfile
 
+      - name: Stage llama.cpp runtime for bundling
+        # The script self-selects the win-vulkan-x64 lane and hash-pins the
+        # archive; tauri.windows.conf.json maps frontend/src-tauri/llama-runtime
+        # into the install root next to the executable.
+        working-directory: frontend
+        shell: pwsh
+        run: pnpm run stage:llama
+
+      - name: Verify llama.cpp runtime staging
+        working-directory: frontend
+        shell: pwsh
+        run: pnpm run stage:llama --verify
+
+      - name: Source the llama.cpp MIT license
+        # The win-vulkan zip ships LICENSE-LLVM-OpenMP but not the MIT
+        # LICENSE (upstream packaging quirk, see scripts/stage-llama-native.mjs),
+        # so Windows packaging sources the MIT text from the pinned v1.1.0 tag,
+        # hash-pinned like the runtime archives.
+        shell: pwsh
+        run: |
+          $licensePath = "frontend/src-tauri/llama-runtime/LICENSE"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.1.0/LICENSE" -OutFile $licensePath
+          $hash = (Get-FileHash $licensePath -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d") {
+            Write-Error "llama.cpp MIT LICENSE SHA-256 mismatch: $hash"
+            exit 1
+          }
+          Write-Host "llama.cpp MIT LICENSE staged at $licensePath"
+
       - name: Build llama-helper sidecar
         shell: pwsh
         run: |
-          # Build llama-helper without GPU features (CPU-only)
-          # Note: Vulkan build has CMake race condition issues with llama-cpp-sys-2
-          # llama-helper is for LLM inference and works fine on CPU
-          Write-Host "Building llama-helper sidecar (CPU-only)..."
+          # The sidecar dlopens the staged llama.cpp runtime at execution;
+          # there is nothing to compile but Rust.
+          Write-Host "Building llama-helper sidecar..."
 
-          # llama.cpp's bundled cpp-httplib does not compile against OpenSSL 4 (const X509_NAME); the helper never uses HTTPS, so build it without OpenSSL.
-          $env:CMAKE_DISABLE_FIND_PACKAGE_OpenSSL = "TRUE"
           cargo build --release -p llama-helper
 
           if ($LASTEXITCODE -ne 0) {
@@ -222,7 +226,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: --target x86_64-pc-windows-msvc ${{ steps.build-profile.outputs.args }} ${{ steps.windows-portability.outputs.args }}
+          args: --target x86_64-pc-windows-msvc ${{ steps.build-profile.outputs.args }}
 
       - name: Verify build artifacts
         shell: bash

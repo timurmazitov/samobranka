@@ -81,11 +81,11 @@ CI parity: the same script runs as build steps in `build.yml` (Linux) and `build
 
 The pinned `contract.json` ABI is checked both at staging (early sanity check in the script) and at library load time (the authoritative gate in `transcribe_cpp_engine/wrapper.rs`). Upgrading transcribe.cpp means changing the version pin, every lane SHA-256 and the contract/FFI subset in one coordinated edit — see [ADR 0006](adr/0006-transcribe-cpp-as-fourth-engine.md).
 
-**Vulkan note:** staging itself needs no SDK — the release lanes ship prebuilt Vulkan backend modules. Running transcribe.cpp on Vulkan only needs a working Vulkan driver/loader at runtime (`libvulkan.so.1` on Linux, `vulkan-1.dll` on Windows, installed with GPU drivers). Without a usable driver the engine falls back to CPU with a user-facing warning; see [RUNNING_LINUX.md](RUNNING_LINUX.md) / [RUNNING_WINDOWS.md](RUNNING_WINDOWS.md). The only compile-time Vulkan build left in the workspace is the optional `vulkan` feature of the `llama-helper` sidecar (summary inference); it is CPU-only in the shipped Windows and Linux release lanes and requires a Vulkan SDK only if you build it with that feature.
+**Vulkan note:** staging itself needs no SDK — the release lanes ship prebuilt Vulkan backend modules. Running transcribe.cpp on Vulkan only needs a working Vulkan driver/loader at runtime (`libvulkan.so.1` on Linux, `vulkan-1.dll` on Windows, installed with GPU drivers). Without a usable driver the engine falls back to CPU with a user-facing warning; see [RUNNING_LINUX.md](RUNNING_LINUX.md) / [RUNNING_WINDOWS.md](RUNNING_WINDOWS.md). No compile-time Vulkan build remains in the workspace: the `llama-helper` sidecar also dlopens a staged runtime (`pnpm run stage:llama`).
 
 ### Local LLVM toolchain (`.tools/`)
 
-The build requires **libclang** at compile time: `bindgen` (pulled in by `llama-cpp-sys-2` for the `llama-helper` sidecar) generates FFI bindings through it. Do not rely on a system-wide LLVM install — download a current LLVM release from [github.com/llvm/llvm-project/releases](https://github.com/llvm/llvm-project/releases) and extract it into the repository-local `.tools/` folder.
+The build requires **libclang** at compile time on **macOS only**: `bindgen` (pulled in by `coreaudio-sys` for audio capture) generates FFI bindings through it. Linux and Windows builds need no libclang — the `llama-helper` sidecar stopped compiling llama.cpp from source and dlopens the staged runtime instead. Do not rely on a system-wide LLVM install — download a current LLVM release from [github.com/llvm/llvm-project/releases](https://github.com/llvm/llvm-project/releases) and extract it into the repository-local `.tools/` folder.
 
 Point the build at the extracted toolchain:
 
@@ -148,7 +148,7 @@ sudo dnf install gcc-c++ cmake git
 sudo pacman -S base-devel cmake git
 ```
 
-For the full dependency list (audio capture, Tauri webview, libclang for the sidecar) see [RUNNING_LINUX.md](RUNNING_LINUX.md).
+For the full dependency list (audio capture, Tauri webview) see [RUNNING_LINUX.md](RUNNING_LINUX.md).
 
 ### 2. Prepare the Native Pieces
 
