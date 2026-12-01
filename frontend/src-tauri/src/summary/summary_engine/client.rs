@@ -37,6 +37,9 @@ enum Request {
         repeat_penalty: Option<f32>,
         penalty_last_n: Option<i32>,
         stop_tokens: Option<Vec<String>>,
+        // Requested compute backend ("auto"/"vulkan"/"cpu") — the shared
+        // «режим вычислений» setting; protocol v2 (older sidecars ignore it).
+        backend: String,
     },
 }
 
@@ -126,6 +129,8 @@ fn get_cached_model_path(app_data_dir: &PathBuf, model_name: &str) -> Result<Pat
 /// * `model_name` - Model name (e.g., "gemma3:1b")
 /// * `system_prompt` - System instructions for the model
 /// * `user_prompt` - User message/task
+/// * `backend` - The shared compute mode («режим вычислений») to request for
+///   this generation; serialized as the protocol's `backend` field
 /// * `cancellation_token` - Optional token for cancellation
 ///
 /// # Returns
@@ -135,6 +140,7 @@ pub async fn generate_with_builtin(
     model_name: &str,
     system_prompt: &str,
     user_prompt: &str,
+    backend: crate::transcribe_cpp_engine::backend::ComputeMode,
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<String> {
     // Check cancellation at start
@@ -193,6 +199,7 @@ pub async fn generate_with_builtin(
         repeat_penalty: Some(sampling.repeat_penalty),
         penalty_last_n: Some(sampling.penalty_last_n),
         stop_tokens: Some(sampling.stop_tokens),
+        backend: backend.as_str().to_string(),
     };
 
     let request_json = serde_json::to_string(&request)?;
@@ -317,6 +324,7 @@ mod tests {
             repeat_penalty: Some(1.05),
             penalty_last_n: Some(256),
             stop_tokens: Some(vec!["<end_of_turn>".to_string()]),
+            backend: "vulkan".to_string(),
         };
 
         let json = serde_json::to_string(&request).unwrap();
@@ -328,6 +336,42 @@ mod tests {
         assert!(json.contains("\"frequency_penalty\":0.0"));
         assert!(json.contains("\"repeat_penalty\":1.05"));
         assert!(json.contains("\"penalty_last_n\":256"));
+        assert!(json.contains("\"backend\":\"vulkan\""));
+    }
+
+    #[test]
+    fn test_backend_field_serializes_the_compute_mode_token() {
+        // The generate request carries the shared «режим вычислений» setting
+        // as the protocol's backend token; an absent/unknown setting has
+        // already become Auto in the config reader, so it serializes as
+        // "auto".
+        use crate::transcribe_cpp_engine::backend::ComputeMode;
+        for (mode, token) in [
+            (ComputeMode::Auto, "auto"),
+            (ComputeMode::Vulkan, "vulkan"),
+            (ComputeMode::Cpu, "cpu"),
+        ] {
+            let request = Request::Generate {
+                prompt: "p".to_string(),
+                max_tokens: None,
+                context_size: None,
+                model_path: None,
+                temperature: None,
+                top_k: None,
+                top_p: None,
+                presence_penalty: None,
+                frequency_penalty: None,
+                repeat_penalty: None,
+                penalty_last_n: None,
+                stop_tokens: None,
+                backend: mode.as_str().to_string(),
+            };
+            let json = serde_json::to_string(&request).unwrap();
+            assert!(
+                json.contains(&format!("\"backend\":\"{token}\"")),
+                "mode {mode:?} must serialize as {token}: {json}"
+            );
+        }
     }
 
     #[test]

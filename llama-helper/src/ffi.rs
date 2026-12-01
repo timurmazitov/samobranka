@@ -24,6 +24,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::backend::BackendRequest;
 use crate::error::FfiError;
 use crate::runtime::{
     find_library, GGML_BASE_LIBRARY_NAMES, GGML_LIBRARY_NAMES, LLAMA_LIBRARY_NAMES,
@@ -538,11 +539,13 @@ impl LlamaRuntime {
         enumerate_devices(&self.ggml)
     }
 
-    /// The device a model load will offload to ([`select_gpu_device`]),
-    /// with its current free/total memory; None on a CPU-only machine.
-    pub fn selected_gpu_device(&self) -> Option<DeviceInfo> {
+    /// The device a model load with the requested backend will offload to
+    /// ([`select_gpu_device`]), with its current free/total memory; None on a
+    /// CPU-only machine or when the requested mode makes every GPU
+    /// ineligible.
+    pub fn selected_gpu_device(&self, mode: BackendRequest) -> Option<DeviceInfo> {
         let devices = self.devices();
-        select_gpu_device(&devices).cloned()
+        select_gpu_device(&devices, mode).cloned()
     }
 }
 
@@ -556,14 +559,22 @@ impl Drop for LlamaRuntime {
 
 /// The GPU device a model load will offload to when `llama_model_params`
 /// keeps the defaults (`devices = NULL`, `main_gpu = 0`): the first
-/// GPU/iGPU device in ggml registry order (llama-model.cpp enumerates
-/// `ggml_backend_dev_count()` in the same order). Pure, for testing; the
-/// VRAM probe must query this exact device so the heuristic and the model
-/// agree on where the layers go.
-pub fn select_gpu_device(devices: &[DeviceInfo]) -> Option<&DeviceInfo> {
+/// GPU/iGPU device in ggml registry order that the requested `mode` makes
+/// eligible (llama-model.cpp enumerates `ggml_backend_dev_count()` in the
+/// same order). `auto` accepts any GPU/iGPU; `vulkan` only devices whose
+/// backend registry name is Vulkan; `cpu` none at all (zero offload).
+/// Pure, for testing; the VRAM probe must query this exact device so the
+/// heuristic and the model agree on where the layers go.
+pub fn select_gpu_device(devices: &[DeviceInfo], mode: BackendRequest) -> Option<&DeviceInfo> {
     devices.iter().find(|device| {
-        device.device_type == GGML_BACKEND_DEVICE_TYPE_GPU
-            || device.device_type == GGML_BACKEND_DEVICE_TYPE_IGPU
+        let is_gpu = device.device_type == GGML_BACKEND_DEVICE_TYPE_GPU
+            || device.device_type == GGML_BACKEND_DEVICE_TYPE_IGPU;
+        is_gpu
+            && match mode {
+                BackendRequest::Auto => true,
+                BackendRequest::Vulkan => device.backend.eq_ignore_ascii_case("vulkan"),
+                BackendRequest::Cpu => false,
+            }
     })
 }
 
@@ -714,13 +725,13 @@ mod tests {
 
     #[test]
     fn gpu_selection_finds_nothing_without_devices() {
-        assert!(select_gpu_device(&[]).is_none());
+        assert!(select_gpu_device(&[], BackendRequest::Auto).is_none());
     }
 
     #[test]
     fn gpu_selection_finds_nothing_on_a_cpu_only_machine() {
         let devices = vec![device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU")];
-        assert!(select_gpu_device(&devices).is_none());
+        assert!(select_gpu_device(&devices, BackendRequest::Auto).is_none());
     }
 
     #[test]
@@ -735,11 +746,11 @@ mod tests {
             device("Vulkan0", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
         ];
         assert_eq!(
-            select_gpu_device(&gpu_first).map(|d| d.name.as_str()),
+            select_gpu_device(&gpu_first, BackendRequest::Auto).map(|d| d.name.as_str()),
             Some("Vulkan0")
         );
         assert_eq!(
-            select_gpu_device(&cpu_first).map(|d| d.name.as_str()),
+            select_gpu_device(&cpu_first, BackendRequest::Auto).map(|d| d.name.as_str()),
             Some("Vulkan0")
         );
     }
@@ -751,7 +762,7 @@ mod tests {
             device("Intel(R) Graphics", GGML_BACKEND_DEVICE_TYPE_IGPU, "Vulkan"),
         ];
         assert_eq!(
-            select_gpu_device(&devices).map(|d| d.name.as_str()),
+            select_gpu_device(&devices, BackendRequest::Auto).map(|d| d.name.as_str()),
             Some("Intel(R) Graphics")
         );
     }
@@ -767,9 +778,45 @@ mod tests {
             device("Vulkan1", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
         ];
         assert_eq!(
-            select_gpu_device(&devices).map(|d| d.name.as_str()),
+            select_gpu_device(&devices, BackendRequest::Auto).map(|d| d.name.as_str()),
             Some("Vulkan0")
         );
+    }
+
+    #[test]
+    fn cpu_mode_selects_no_gpu_even_when_one_is_registered() {
+        // Strict CPU: the Vulkan device is right there, but the requested
+        // mode makes it ineligible — zero layers will be offloaded.
+        let devices = vec![
+            device("Vulkan0", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
+            device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
+        ];
+        assert!(select_gpu_device(&devices, BackendRequest::Cpu).is_none());
+    }
+
+    #[test]
+    fn vulkan_mode_selects_only_vulkan_devices() {
+        // A GPU of another backend (here a hypothetical CUDA device) is not
+        // eligible for a vulkan request.
+        let devices = vec![
+            device("CUDA0", GGML_BACKEND_DEVICE_TYPE_GPU, "CUDA"),
+            device("Vulkan0", GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan"),
+        ];
+        assert_eq!(
+            select_gpu_device(&devices, BackendRequest::Vulkan).map(|d| d.name.as_str()),
+            Some("Vulkan0")
+        );
+    }
+
+    #[test]
+    fn vulkan_mode_without_a_vulkan_device_selects_nothing() {
+        // Upstream degradation: the request cannot be honored, the load
+        // falls to the CPU (reported via backend::report_actual_backend).
+        let devices = vec![
+            device("CUDA0", GGML_BACKEND_DEVICE_TYPE_GPU, "CUDA"),
+            device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
+        ];
+        assert!(select_gpu_device(&devices, BackendRequest::Vulkan).is_none());
     }
 
     #[test]

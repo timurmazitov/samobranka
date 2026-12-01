@@ -52,6 +52,10 @@ pub struct SidecarManager {
 
     /// Idle timeout in seconds (configurable via env var)
     idle_timeout_secs: u64,
+
+    /// Whether the "outdated sidecar binary" warning was already logged for
+    /// the current process (reset on every spawn)
+    outdated_sidecar_warned: Arc<AtomicBool>,
 }
 
 /// RAII guard for tracking active requests
@@ -101,6 +105,7 @@ impl SidecarManager {
             helper_binary_path,
             current_model_path: Arc::new(RwLock::new(None)),
             idle_timeout_secs,
+            outdated_sidecar_warned: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -337,6 +342,7 @@ impl SidecarManager {
 
         self.is_healthy.store(true, Ordering::SeqCst);
         self.should_shutdown.store(false, Ordering::SeqCst);
+        self.outdated_sidecar_warned.store(false, Ordering::SeqCst);
         self.update_activity().await;
 
         log::info!("Sidecar spawned successfully");
@@ -434,6 +440,20 @@ impl SidecarManager {
 
         let resp: serde_json::Value = serde_json::from_str(&response)?;
         if resp.get("type").and_then(|t| t.as_str()) == Some("pong") {
+            // Protocol-version diagnostics (ticket 06): a pong without the
+            // version field comes from a pre-versioned sidecar binary, which
+            // also ignores the generate request's `backend` field — the
+            // compute-mode setting silently would not apply. Warn once per
+            // sidecar process; generation still proceeds.
+            if pong_protocol_version(&resp).is_none()
+                && !self.outdated_sidecar_warned.swap(true, Ordering::SeqCst)
+            {
+                log::warn!(
+                    "llama-helper sidecar binary is outdated (pong has no protocol version): \
+                     the compute-mode setting will not reach summary generation. \
+                     Rebuild or re-stage the sidecar (frontend/src-tauri/binaries)."
+                );
+            }
             Ok(())
         } else {
             Err(anyhow!("Unexpected ping response: {}", response))
@@ -566,6 +586,7 @@ impl SidecarManager {
             helper_binary_path: self.helper_binary_path.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
+            outdated_sidecar_warned: self.outdated_sidecar_warned.clone(),
         };
 
         tokio::spawn(async move {
@@ -614,6 +635,7 @@ impl SidecarManager {
             helper_binary_path: self.helper_binary_path.clone(),
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
+            outdated_sidecar_warned: self.outdated_sidecar_warned.clone(),
         };
 
         tokio::spawn(async move {
@@ -666,5 +688,40 @@ impl Drop for SidecarManager {
         // Note: Actual cleanup happens in shutdown() method
         // We can't do async work in Drop, so this is best-effort
         log::debug!("SidecarManager dropped");
+    }
+}
+
+/// The protocol version reported by a pong response; None when the field is
+/// absent (a pre-versioned, i.e. outdated, sidecar binary) or malformed.
+/// Pure, for testing.
+fn pong_protocol_version(response: &serde_json::Value) -> Option<u64> {
+    response.get("protocol").and_then(|v| v.as_u64())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pong_without_protocol_means_an_outdated_sidecar() {
+        // Pre-06 sidecars answer a bare {"type":"pong"}; the app must notice
+        // the missing version (and only warn — generation still proceeds,
+        // because the old binary ignores the unknown backend field).
+        let pong: serde_json::Value = serde_json::from_str(r#"{"type":"pong"}"#).unwrap();
+        assert_eq!(pong_protocol_version(&pong), None);
+    }
+
+    #[test]
+    fn pong_with_protocol_reports_the_version() {
+        let pong: serde_json::Value =
+            serde_json::from_str(r#"{"type":"pong","protocol":2}"#).unwrap();
+        assert_eq!(pong_protocol_version(&pong), Some(2));
+    }
+
+    #[test]
+    fn pong_with_a_malformed_protocol_is_treated_as_outdated() {
+        let pong: serde_json::Value =
+            serde_json::from_str(r#"{"type":"pong","protocol":"two"}"#).unwrap();
+        assert_eq!(pong_protocol_version(&pong), None);
     }
 }

@@ -403,7 +403,7 @@ impl SummaryService {
     /// * `custom_prompt` - Optional user-provided context
     /// * `template_id` - Template identifier (e.g., "daily_standup", "standard_meeting")
     pub async fn process_transcript_background<R: tauri::Runtime>(
-        _app: AppHandle<R>,
+        app: AppHandle<R>,
         pool: SqlitePool,
         meeting_id: String,
         started_at: DateTime<Utc>,
@@ -550,7 +550,20 @@ impl SummaryService {
         };
 
         // Get app data directory for BuiltInAI provider
-        let app_data_dir = _app.path().app_data_dir().ok();
+        let app_data_dir = app.path().app_data_dir().ok();
+
+        // The shared «режим вычислений» setting drives the BuiltInAI sidecar
+        // too: read it once per summary generation (like the diarization
+        // pass does) and hand it down to every generate request of this run.
+        // Absent/unreadable values already mean Auto in the reader.
+        let builtin_backend = if provider == LLMProvider::BuiltInAI {
+            let mode =
+                crate::audio::transcription::engine::saved_transcribe_cpp_compute_mode(&app).await;
+            info!("🧮 BuiltInAI compute mode for this generation: {}", mode.as_str());
+            mode
+        } else {
+            crate::transcribe_cpp_engine::backend::ComputeMode::Auto
+        };
 
         if let Some(code) = &summary_language {
             info!("📝 Summary language preference: {}", code);
@@ -649,6 +662,7 @@ impl SummaryService {
             custom_openai_temperature,
             custom_openai_top_p,
             app_data_dir.as_ref(),
+            builtin_backend,
             Some(&cancellation_token),
             summary_language.as_deref(),
             detected_summary_language.as_deref(),

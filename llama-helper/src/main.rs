@@ -3,10 +3,13 @@
 //! Stdio JSON protocol (stdout = responses only, stderr = diagnostics):
 //! requests `{"type":"generate", ...}` / `{"type":"ping"}` /
 //! `{"type":"shutdown"}`, responses `{"type":"response", ...}` /
-//! `{"type":"pong"}` / `{"type":"goodbye"}` / `{"type":"error", ...}`.
-//! Inference runs on the pinned llama.cpp runtime (v1.1.0 / b12774)
-//! dlopen'd from the runtime directory — see `ffi.rs`/`runtime.rs`.
+//! `{"type":"pong","protocol":N}` / `{"type":"goodbye"}` /
+//! `{"type":"error", ...}`. Inference runs on the pinned llama.cpp runtime
+//! (v1.1.0 / b12774) dlopen'd from the runtime directory — see
+//! `ffi.rs`/`runtime.rs`. The generate request's optional `backend` field
+//! selects the compute backend (see `backend.rs`).
 
+mod backend;
 mod engine;
 mod error;
 mod ffi;
@@ -27,6 +30,14 @@ use sampling::SamplingConfig;
 // Protocol Messages (JSON over stdin/stdout)
 // ============================================================================
 
+/// The sidecar protocol version, reported in every `pong`. Version 1 is the
+/// pre-versioned protocol (no field — the app treats a missing field as
+/// "outdated binary"); version 2 adds the optional `backend` field to the
+/// generate request and this `protocol` field to pong. Both directions stay
+/// compatible: old clients ignore unknown response fields, old sidecars
+/// ignore unknown request fields.
+pub const PROTOCOL_VERSION: u32 = 2;
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Request {
@@ -44,6 +55,9 @@ enum Request {
         repeat_penalty: Option<f32>,
         penalty_last_n: Option<i32>,
         stop_tokens: Option<Vec<String>>,
+        /// Requested compute backend ("auto"/"vulkan"/"cpu"); missing or
+        /// unknown values mean auto (see `backend::BackendRequest::parse`).
+        backend: Option<String>,
     },
     Ping,
     Shutdown,
@@ -53,7 +67,7 @@ enum Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Response {
     Response { text: String, error: Option<String> },
-    Pong,
+    Pong { protocol: u32 },
     Goodbye,
     Error { message: String },
 }
@@ -124,9 +138,11 @@ fn main() -> Result<()> {
                         repeat_penalty,
                         penalty_last_n,
                         stop_tokens,
+                        backend,
                     }) => {
                         let max_tokens = max_tokens.unwrap_or(512);
                         let context_size = context_size.unwrap_or(2048);
+                        let backend = backend::BackendRequest::parse(backend.as_deref());
 
                         let sampling = SamplingConfig::from_request(
                             temperature,
@@ -142,7 +158,8 @@ fn main() -> Result<()> {
                         // Load model if path provided
                         if let Some(path_str) = model_path {
                             let path = PathBuf::from(path_str);
-                            if let Err(e) = state.load_model_if_needed(path, context_size) {
+                            if let Err(e) = state.load_model_if_needed(path, context_size, backend)
+                            {
                                 send_response(&Response::Response {
                                     text: String::new(),
                                     error: Some(format!("Failed to load model: {}", e)),
@@ -166,7 +183,9 @@ fn main() -> Result<()> {
                     }
                     Ok(Request::Ping) => {
                         state.update_activity();
-                        send_response(&Response::Pong)?;
+                        send_response(&Response::Pong {
+                            protocol: PROTOCOL_VERSION,
+                        })?;
                     }
                     Ok(Request::Shutdown) => {
                         eprintln!("🛑 Shutdown requested");
@@ -268,5 +287,58 @@ mod tests {
         assert_eq!(sampling.repeat_penalty, 1.05);
         assert_eq!(sampling.penalty_last_n, 256);
         assert!(sampling.uses_penalties());
+    }
+
+    #[test]
+    fn generate_request_accepts_the_backend_field() {
+        let json = r#"{"type":"generate","prompt":"summarize","backend":"vulkan"}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        let Request::Generate { backend, .. } = request else {
+            panic!("expected generate request");
+        };
+        assert_eq!(backend.as_deref(), Some("vulkan"));
+        assert_eq!(
+            crate::backend::BackendRequest::parse(backend.as_deref()),
+            crate::backend::BackendRequest::Vulkan
+        );
+    }
+
+    #[test]
+    fn generate_request_without_backend_means_auto() {
+        // Old clients predate the field; the sidecar must treat them as auto.
+        let json = r#"{"type":"generate","prompt":"summarize"}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        let Request::Generate { backend, .. } = request else {
+            panic!("expected generate request");
+        };
+        assert_eq!(backend, None);
+        assert_eq!(
+            crate::backend::BackendRequest::parse(backend.as_deref()),
+            crate::backend::BackendRequest::Auto
+        );
+    }
+
+    #[test]
+    fn generate_request_tolerates_unknown_backend_and_fields() {
+        // A future/buggy client may send anything: unknown backend tokens
+        // degrade to auto, unknown fields are ignored (pre-06 behavior).
+        let json = r#"{"type":"generate","prompt":"summarize","backend":"cuda","future_field":42}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        let Request::Generate { backend, .. } = request else {
+            panic!("expected generate request");
+        };
+        assert_eq!(
+            crate::backend::BackendRequest::parse(backend.as_deref()),
+            crate::backend::BackendRequest::Auto
+        );
+    }
+
+    #[test]
+    fn pong_carries_the_protocol_version() {
+        let json = serde_json::to_string(&Response::Pong {
+            protocol: PROTOCOL_VERSION,
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"type":"pong","protocol":2}"#);
     }
 }

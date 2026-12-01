@@ -72,14 +72,20 @@ const GIB: f32 = 1024.0 * 1024.0 * 1024.0;
 
 /// Historic entry point: estimate the model's layer count from its file size
 /// (TODO: use actual model metadata), read the file size, query the real
-/// free VRAM of the selected GPU device, and run the pure heuristic —
-/// printing the stderr diagnostics.
-pub fn default_gpu_layers(runtime: &LlamaRuntime, model_path: &Path, context_size: u32) -> u32 {
+/// free VRAM of the device the requested `mode` selects, and run the pure
+/// heuristic — printing the stderr diagnostics. Returns the layer count and
+/// the selected device (for the engine's requested-vs-actual report).
+pub fn default_gpu_layers(
+    runtime: &LlamaRuntime,
+    model_path: &Path,
+    context_size: u32,
+    mode: crate::backend::BackendRequest,
+) -> (u32, Option<crate::ffi::DeviceInfo>) {
     // The device the model load will offload to (default params:
-    // devices = NULL, main_gpu = 0 → the first registered GPU). Its free
-    // memory — read now, at model-load time — is the heuristic's VRAM
-    // budget; a CPU-only machine gets 0 and stays on the CPU.
-    let gpu = runtime.selected_gpu_device();
+    // devices = NULL, main_gpu = 0 → the first registered GPU the mode
+    // allows). Its free memory — read now, at model-load time — is the
+    // heuristic's VRAM budget; no eligible device means 0 and CPU.
+    let gpu = runtime.selected_gpu_device(mode);
     let vram = gpu
         .as_ref()
         .map(|device| device.memory_free as f32 / GIB)
@@ -99,7 +105,7 @@ pub fn default_gpu_layers(runtime: &LlamaRuntime, model_path: &Path, context_siz
 
     if estimate.file_size_gb == 0.0 {
         eprintln!("⚠️ Could not determine model file size, using conservative default");
-        return 0;
+        return (0, gpu);
     }
 
     eprintln!("📊 VRAM Analysis:");
@@ -113,7 +119,11 @@ pub fn default_gpu_layers(runtime: &LlamaRuntime, model_path: &Path, context_siz
             );
         }
         None => {
-            eprintln!("   • Device: none — no GPU registered, 0.00 GB available");
+            if mode == crate::backend::BackendRequest::Cpu {
+                eprintln!("   • Device: none — CPU mode requested, GPU offload disabled");
+            } else {
+                eprintln!("   • Device: none — no eligible GPU registered, 0.00 GB available");
+            }
         }
     }
     // Safety buffer (500MB) for OS/Display
@@ -126,7 +136,7 @@ pub fn default_gpu_layers(runtime: &LlamaRuntime, model_path: &Path, context_siz
 
     if estimate.safe_vram_gb <= 0.0 {
         eprintln!("⚠️ No safe VRAM available, using CPU only");
-        return 0;
+        return (0, gpu);
     }
 
     let weight_per_layer = estimate.file_size_gb / estimate.model_layers as f32;
@@ -149,7 +159,7 @@ pub fn default_gpu_layers(runtime: &LlamaRuntime, model_path: &Path, context_siz
         eprintln!("✅ Full offload possible ({} layers)", estimate.layers);
     }
 
-    estimate.layers
+    (estimate.layers, gpu)
 }
 
 #[cfg(test)]

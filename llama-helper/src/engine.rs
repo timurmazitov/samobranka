@@ -26,6 +26,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context as AnyhowContext, Result};
 
+use crate::backend::{self, BackendRequest};
 use crate::ffi::{
     llama_batch_ext, llama_context, llama_model, llama_sampler, llama_token, llama_vocab, LlamaApi,
     LlamaRuntime, LLAMA_PROCESS_TYPE_DECODE,
@@ -37,12 +38,35 @@ use crate::sampling::{sampling_plan, SamplingConfig, SamplingPlan};
 // Model State Management
 // ============================================================================
 
+/// Whether a generate request needs a (re)load: nothing is loaded yet, or
+/// the model path, context size or requested compute backend changed since
+/// the last load. The backend comparison is what applies a new «режим
+/// вычислений» setting from the next generation, in-process.
+fn load_needed(
+    loaded: Option<(&Path, u32, BackendRequest)>,
+    path: &Path,
+    context_size: u32,
+    backend: BackendRequest,
+) -> bool {
+    match loaded {
+        Some((loaded_path, loaded_context_size, loaded_backend)) => {
+            loaded_path != path
+                || loaded_context_size != context_size
+                || loaded_backend != backend
+        }
+        None => true,
+    }
+}
+
 pub struct ModelState {
     // Field order matters: the model must drop before the runtime, whose
     // Drop calls llama_backend_free.
     model: Option<Model>,
     model_path: Option<PathBuf>,
     context_size: u32,
+    /// The backend the loaded model was loaded with (meaningful only while
+    /// `model` is Some).
+    backend: BackendRequest,
     last_activity: Arc<AtomicU64>,
     runtime: LlamaRuntime,
 }
@@ -54,6 +78,7 @@ impl ModelState {
             model: None,
             model_path: None,
             context_size: 2048,
+            backend: BackendRequest::Auto,
             last_activity: Arc::new(AtomicU64::new(Self::current_timestamp())),
             runtime,
         })
@@ -75,21 +100,59 @@ impl ModelState {
         Self::current_timestamp() - self.last_activity.load(Ordering::SeqCst)
     }
 
-    pub fn load_model_if_needed(&mut self, model_path: PathBuf, context_size: u32) -> Result<()> {
-        // Check if model is already loaded
-        if let Some(ref loaded_path) = self.model_path {
-            if loaded_path == &model_path && self.context_size == context_size {
-                eprintln!("✓ Model already loaded");
-                self.update_activity();
-                return Ok(());
-            }
+    pub fn load_model_if_needed(
+        &mut self,
+        model_path: PathBuf,
+        context_size: u32,
+        backend: BackendRequest,
+    ) -> Result<()> {
+        // Skip the reload only when nothing relevant changed (path, context
+        // size AND requested backend — see load_needed).
+        let loaded = self
+            .model_path
+            .as_deref()
+            .map(|path| (path, self.context_size, self.backend));
+        if !load_needed(loaded, &model_path, context_size, backend) {
+            eprintln!("✓ Model already loaded");
+            self.update_activity();
+            return Ok(());
         }
 
-        eprintln!("📥 Loading model: {}", model_path.display());
+        eprintln!(
+            "📥 Loading model: {} (backend: {})",
+            model_path.display(),
+            backend.as_str()
+        );
 
         // GPU layers from the historic heuristic fed with the real free VRAM
         // of the device this load will offload to (ggml_backend_dev_memory).
-        let gpu_layers = layers::default_gpu_layers(&self.runtime, &model_path, context_size);
+        let (gpu_layers, selected) =
+            layers::default_gpu_layers(&self.runtime, &model_path, context_size, backend);
+
+        // Requested-vs-actual backend comparison, computed at every load.
+        // TICKET 07 SEAM: the managed Vulkan→CPU retry (on model/context
+        // creation error) and the `summary-backend-warning` event hang off
+        // this report — `backend.as_str()` and `report.actual` are exactly
+        // the event payload. Here the mismatch is only logged: upstream
+        // degradation (no eligible device → CPU) is the designed behavior.
+        let report = backend::report_actual_backend(
+            backend,
+            selected.as_ref().map(|device| device.backend.as_str()),
+            gpu_layers,
+        );
+        if report.mismatch {
+            eprintln!(
+                "⚠️ WARN: requested compute backend '{}' but the model will run on '{}'",
+                backend.as_str(),
+                report.actual
+            );
+        } else {
+            eprintln!(
+                "   • Compute backend: requested {}, actual {}",
+                backend.as_str(),
+                report.actual
+            );
+        }
 
         let model = Model::load(&self.runtime.api, &model_path, gpu_layers)
             .with_context(|| format!("unable to load model at {:?}", model_path))?;
@@ -102,6 +165,7 @@ impl ModelState {
         self.model = Some(model);
         self.model_path = Some(model_path);
         self.context_size = context_size;
+        self.backend = backend;
         self.update_activity();
 
         eprintln!("✅ Model loaded successfully");
@@ -577,6 +641,27 @@ mod tests {
     //   LLAMA_HELPER_SMOKE_MODEL=/path/model.gguf \
     //     cargo test -p llama-helper -- --ignored --nocapture
     use super::*;
+    use crate::backend::BackendRequest;
+
+    #[test]
+    fn load_needed_when_nothing_is_loaded() {
+        let path = Path::new("/models/a.gguf");
+        assert!(load_needed(None, path, 2048, BackendRequest::Auto));
+    }
+
+    #[test]
+    fn load_skipped_only_when_path_context_and_backend_all_match() {
+        let path = Path::new("/models/a.gguf");
+        let loaded = Some((path, 2048, BackendRequest::Vulkan));
+        assert!(!load_needed(loaded, path, 2048, BackendRequest::Vulkan));
+        // The ticket-06 rule: a backend change alone forces a reload, so the
+        // new compute-mode setting applies from the next generation without
+        // an app restart.
+        assert!(load_needed(loaded, path, 2048, BackendRequest::Cpu));
+        assert!(load_needed(loaded, path, 2048, BackendRequest::Auto));
+        assert!(load_needed(loaded, path, 4096, BackendRequest::Vulkan));
+        assert!(load_needed(loaded, Path::new("/models/b.gguf"), 2048, BackendRequest::Vulkan));
+    }
 
     fn smoke_model() -> Option<PathBuf> {
         let path = PathBuf::from(std::env::var_os("LLAMA_HELPER_SMOKE_MODEL")?);
@@ -593,7 +678,7 @@ mod tests {
 
         let mut state = ModelState::new().expect("staged runtime loads and passes the gate");
         state
-            .load_model_if_needed(model_path, 512)
+            .load_model_if_needed(model_path, 512, BackendRequest::Auto)
             .expect("model loads");
         let text = state
             .generate(
