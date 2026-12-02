@@ -3,7 +3,8 @@
     "resources": {
       "templates": "templates",
       "audiocpp-runtime": ".",
-      "transcribecpp-runtime": "."
+      "transcribecpp-runtime": ".",
+      "llama-runtime": "llama-runtime"
     }
   }
 }

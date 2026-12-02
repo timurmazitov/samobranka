@@ -17,8 +17,10 @@ use log::{info, warn};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use super::audio_cpp_diarizer::{AudioCppDiarizer, DiarizerLoadError};
+use super::audio_cpp_diarizer::{AudioCppDiarizer, DiarizationBackendReport, DiarizerLoadError};
 use super::diarization::{attribute_segments_to_speakers, SpeakerTurnInterval};
+use super::engine::saved_transcribe_cpp_compute_mode;
+use crate::audio_cpp_engine::backend::backend_for_saved_mode;
 use crate::audio_cpp_engine::catalog::{ModelInfo, ModelStatus, ModelTask};
 use crate::audio_cpp_engine::engine::SAMPLE_RATE;
 use crate::audio_cpp_engine::engine::load_native_engine;
@@ -217,6 +219,47 @@ pub fn emit_pass_progress<R: Runtime>(
     if let Err(error) = app.emit(DIARIZATION_PROGRESS_EVENT, &event) {
         warn!("Failed to emit diarization-progress for {meeting_id}: {error}");
     }
+}
+
+/// Event emitted when a pass's diarization session fell back to a different
+/// compute backend than the one the shared compute mode requested (Vulkan →
+/// CPU on a machine without a working Vulkan driver). The pass layer emits it
+/// once per pass, right after the eager session creation at model load
+/// reports the fallback and before inference starts, so the warning reaches
+/// the user at the beginning of the slow CPU pass rather than after it. The
+/// existing diarization channels keep their forms; this one only adds the
+/// warning, and the frontend dedups its toast to once per app session while
+/// the native WARN log stays per-fallback.
+pub const DIARIZATION_BACKEND_WARNING_EVENT: &str = "diarization-backend-warning";
+
+/// Payload of [`DIARIZATION_BACKEND_WARNING_EVENT`]: the meeting, the backend
+/// token that was attempted (`requested` — in `auto` mode with a detected GPU
+/// that is `vulkan`), and the token the session actually runs on, both as
+/// `AudioCppBackend::session_token()` strings. The structured pair — not a
+/// ready-made sentence — is what lets the frontend build a fully translated
+/// toast.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiarizationBackendWarningEvent {
+    pub meeting_id: String,
+    pub requested: String,
+    pub actual: String,
+}
+
+/// Maps the diarizer's backend report to the warning event the pass owes, or
+/// `None` when the session runs on the requested backend: no fallback, no
+/// event. The report's backend enums are compared directly and tokenized
+/// (`AudioCppBackend::session_token()`) only here, at payload construction.
+/// Pure so the emit decision and the payload shape are unit-tested without
+/// an `AppHandle`, the same way [`diarization_progress_event`] is.
+pub fn diarization_backend_warning_event(
+    meeting_id: &str,
+    report: DiarizationBackendReport,
+) -> Option<DiarizationBackendWarningEvent> {
+    report.fell_back().then(|| DiarizationBackendWarningEvent {
+        meeting_id: meeting_id.to_string(),
+        requested: report.requested.session_token().to_string(),
+        actual: report.actual.session_token().to_string(),
+    })
 }
 
 /// Why a diarization pass did or did not happen, as the UI sees it.
@@ -514,15 +557,29 @@ async fn run_diarization<R: Runtime>(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "diarization model".to_string());
 
+    // The shared compute mode («режим вычислений») is read at the start of
+    // every pass: the engine, model and session live exactly one pass, so a
+    // settings change applies from the next pass with no invalidation code.
+    let backend = backend_for_saved_mode(saved_transcribe_cpp_compute_mode(app).await);
+
     emit_pass_progress(app, meeting_id, DiarizationPhase::ModelLoadStarted);
     let diarizer = tokio::task::spawn_blocking(move || {
-        let engine = load_native_engine().map_err(|error| error.to_string())?;
+        let engine = load_native_engine(backend).map_err(|error| error.to_string())?;
         AudioCppDiarizer::load_blocking(engine, model_name, &path)
             .map_err(|error: DiarizerLoadError| error.to_string())
     })
     .await
     .map_err(|error| format!("diarization load task failed: {error}"))??;
     emit_pass_progress(app, meeting_id, DiarizationPhase::ModelLoadCommitted);
+
+    // The eager session creation at load reports a backend fallback here, so
+    // the warning leaves before inference starts, not after the pass. A missed
+    // emit only logs, like every other pass event.
+    if let Some(event) = diarization_backend_warning_event(meeting_id, diarizer.backend_report()) {
+        if let Err(error) = app.emit(DIARIZATION_BACKEND_WARNING_EVENT, &event) {
+            warn!("Failed to emit diarization-backend-warning for {meeting_id}: {error}");
+        }
+    }
 
     emit_pass_progress(app, meeting_id, DiarizationPhase::Inferring);
     let started = Instant::now();
@@ -543,6 +600,7 @@ async fn run_diarization<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio_cpp_engine::backend::AudioCppBackend;
     use crate::audio_cpp_engine::catalog;
 
     fn model(name: &str, status: ModelStatus) -> ModelInfo {
@@ -738,6 +796,46 @@ mod tests {
         assert_eq!(payload["meeting_id"], "meeting-7");
         assert_eq!(payload["labeled_segments"], 0);
         assert_eq!(payload["total_segments"], 4);
+    }
+
+    #[test]
+    fn a_backend_fallback_produces_the_backend_warning_event() {
+        // The session was requested on Vulkan but runs on CPU: the pass owes
+        // the warning, with the meeting id and both backend tokens on the wire
+        // in the snake_case shape the frontend payload interface declares.
+        let report = DiarizationBackendReport {
+            requested: AudioCppBackend::Vulkan,
+            actual: AudioCppBackend::Cpu,
+        };
+
+        let event = diarization_backend_warning_event("meeting-42", report)
+            .expect("a fallback owes the warning event");
+
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            serde_json::json!({
+                "meeting_id": "meeting-42",
+                "requested": "vulkan",
+                "actual": "cpu",
+            })
+        );
+    }
+
+    #[test]
+    fn the_requested_backend_running_produces_no_warning_event() {
+        // No fallback — an explicit cpu mode, an auto that detected CPU, or a
+        // working Vulkan — means no event at all.
+        for backend in [AudioCppBackend::Vulkan, AudioCppBackend::Cpu] {
+            let report = DiarizationBackendReport {
+                requested: backend,
+                actual: backend,
+            };
+
+            assert!(
+                diarization_backend_warning_event("meeting-42", report).is_none(),
+                "no fallback on {backend:?} must not warn"
+            );
+        }
     }
 
     #[test]

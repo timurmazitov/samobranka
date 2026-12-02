@@ -1,0 +1,59 @@
+{
+  "engine": "old-cpu",
+  "binary": "/home/timur/sources/samobranka.worktrees/slv-05-old-engine/target/release/llama-helper",
+  "extra_env": {},
+  "runs": {
+    "de-workshop-long": {
+      "pass1": {
+        "wall_s": 129.95,
+        "chars": 5299
+      },
+      "normalize": {
+        "wall_s": 103.4,
+        "chars": 5253
+      }
+    },
+    "en-tech-medium": {
+      "pass1": {
+        "wall_s": 68.62,
+        "chars": 4143
+      }
+    },
+    "ru-planning-medium": {
+      "pass1": {
+        "wall_s": 85.33,
+        "chars": 3947
+      },
+      "normalize": {
+        "wall_s": 67.51,
+        "chars": 4106
+      }
+    },
+    "ru-standup-short": {
+      "pass1": {
+        "wall_s": 44.14,
+        "chars": 2113
+      },
+      "normalize": {
+        "wall_s": 38.26,
+        "chars": 2194
+      }
+    }
+  },
+  "speed_lines": [
+    "📊 Generation Statistics:",
+    "• Speed: 19.16 tokens/sec",
+    "📊 Generation Statistics:",
+    "• Speed: 17.63 tokens/sec",
+    "📊 Generation Statistics:",
+    "• Speed: 22.82 tokens/sec",
+    "📊 Generation Statistics:",
+    "• Speed: 17.95 tokens/sec",
+    "📊 Generation Statistics:",
+    "• Speed: 17.92 tokens/sec",
+    "📊 Generation Statistics:",
+    "• Speed: 20.94 tokens/sec",
+    "📊 Generation Statistics:",
+    "• Speed: 18.35 tokens/sec"
+  ]
+}

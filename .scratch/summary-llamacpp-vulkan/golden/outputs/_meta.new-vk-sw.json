@@ -1,0 +1,19 @@
+{
+  "engine": "new-vk-sw",
+  "binary": "/home/timur/sources/samobranka.worktrees/slv-05-golden/target/release/llama-helper",
+  "extra_env": {
+    "GGML_VK_VISIBLE_DEVICES": "0"
+  },
+  "runs": {
+    "ru-standup-short": {
+      "pass1": {
+        "wall_s": 347.55,
+        "chars": 10
+      }
+    }
+  },
+  "speed_lines": [
+    "📊 Generation Statistics:",
+    "• Speed: 0.29 tokens/sec"
+  ]
+}

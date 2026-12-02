@@ -253,6 +253,8 @@ impl LLMProvider {
 /// * `temperature` - Optional temperature (for CustomOpenAI provider)
 /// * `top_p` - Optional top_p (for CustomOpenAI provider)
 /// * `app_data_dir` - Optional app data directory (for BuiltInAI provider)
+/// * `builtin_backend` - The shared compute mode («режим вычислений») for the
+///   BuiltInAI sidecar; ignored by the HTTP providers
 /// * `cancellation_token` - Optional token to cancel the request
 ///
 /// The generated visible content and whether private reasoning was removed.
@@ -269,6 +271,7 @@ pub(crate) async fn generate_summary(
     temperature: Option<f32>,
     top_p: Option<f32>,
     app_data_dir: Option<&PathBuf>,
+    builtin_backend: crate::transcribe_cpp_engine::backend::ComputeMode,
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<LlmCompletion, String> {
     // Check if cancelled before starting
@@ -288,6 +291,7 @@ pub(crate) async fn generate_summary(
             model_name,
             system_prompt,
             user_prompt,
+            builtin_backend,
             cancellation_token,
         )
         .await
@@ -693,6 +697,7 @@ mod tests {
             None,
             None,
             None,
+            crate::transcribe_cpp_engine::backend::ComputeMode::Auto,
             None,
         )
         .await
@@ -777,6 +782,7 @@ mod tests {
             None,
             None,
             None,
+            crate::transcribe_cpp_engine::backend::ComputeMode::Auto,
             Some(&cancellation_token),
         );
         tokio::pin!(generation);
@@ -863,6 +869,7 @@ mod tests {
             None,
             None,
             None,
+            crate::transcribe_cpp_engine::backend::ComputeMode::Auto,
             Some(&cancellation_token),
         );
         tokio::pin!(generation);
@@ -941,6 +948,7 @@ mod tests {
                 None,
                 None,
                 None,
+                crate::transcribe_cpp_engine::backend::ComputeMode::Auto,
                 Some(&cancellation_token),
             ),
         )

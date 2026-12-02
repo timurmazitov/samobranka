@@ -79,7 +79,7 @@ target/
 frontend/src-tauri/binaries/
 frontend/src-tauri/audiocpp-runtime/
 frontend/src-tauri/transcribecpp-runtime/
-frontend/src-tauri/vulkan-runtime/
+frontend/src-tauri/llama-runtime/
 
 # Locally downloaded toolchains (e.g. Vulkan SDK)
 .tools/

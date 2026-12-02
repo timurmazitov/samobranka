@@ -103,7 +103,7 @@ No updater artifacts (`.sig`, `*.app.tar.gz`, `latest.json`) are produced: the i
 
 ## Hardware Acceleration
 
-The application compiles CPU-only; acceleration happens at runtime. Transcription (transcribe.cpp) uses Vulkan through the system driver-provided loader on every platform (Metal lane on macOS), with automatic CPU fallback; the `llama-helper` sidecar builds with Metal on macOS, Vulkan on Windows DevTest, Vulkan on the shared Linux release workflow, and CPU elsewhere. See [ACCELERATION_GUIDE.md](ACCELERATION_GUIDE.md).
+The application compiles CPU-only; acceleration happens at runtime. Transcription (transcribe.cpp) uses Vulkan through the system driver-provided loader on every platform (Metal lane on macOS), with automatic CPU fallback; summary inference (`llama-helper` sidecar) dlopens the staged llama.cpp runtime (Vulkan lane on Linux/Windows, Metal on macOS) with the same automatic CPU fallback. See [ACCELERATION_GUIDE.md](ACCELERATION_GUIDE.md).
 
 ## Troubleshooting
 

@@ -9,13 +9,16 @@
  * and terminals that end the pass.
  */
 
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 
+import en from '../../src/i18n/locales/en/translation.json';
 import {
+  DIARIZATION_BACKEND_WARNING_EVENT,
   DIARIZATION_STAGES,
   DiarizationPassStore,
   applyDiarizationFailure,
   applyDiarizationProgress,
+  resetDiarizationBackendWarningLatch,
   type DiarizationPassState,
   type DiarizationProgressPayload,
 } from '../../src/lib/diarization';
@@ -216,7 +219,7 @@ describe('DiarizationPassStore', () => {
     const stopA = store.subscribe();
     const stopB = store.subscribe();
     await store.settled();
-    expect(bridge.registered.size).toBe(4); // progress + the three terminals
+    expect(bridge.registered.size).toBe(5); // progress + the three terminals + backend warning
 
     const seen: Array<string | null> = [];
     const off = store.subscribe(() => seen.push(store.getState('meeting-a')?.stage ?? null));
@@ -227,10 +230,36 @@ describe('DiarizationPassStore', () => {
 
     off();
     stopA();
-    expect(bridge.registered.size).toBe(4);
+    expect(bridge.registered.size).toBe(5);
     stopB();
-    expect(bridge.unlistened).toHaveLength(4);
+    expect(bridge.unlistened).toHaveLength(5);
     expect(bridge.registered.size).toBe(0);
+  });
+
+  test('the backend-warning channel shares the listener set and toasts once per session', async () => {
+    resetDiarizationBackendWarningLatch();
+    const bridge = harness();
+    const warning = mock((_message: string, _options?: { description?: string }) => {});
+    const store = new DiarizationPassStore(bridge.listen as never, { warning });
+    store.subscribe();
+    await store.settled();
+
+    expect(bridge.registered.has(DIARIZATION_BACKEND_WARNING_EVENT)).toBe(true);
+
+    const fallback = { meeting_id: 'meeting-a', requested: 'vulkan', actual: 'cpu' };
+    emit(bridge, DIARIZATION_BACKEND_WARNING_EVENT, fallback);
+    // A second fallback in the same app session stays silent (the latch is
+    // global, not per meeting), and the warning never becomes pass state.
+    emit(bridge, DIARIZATION_BACKEND_WARNING_EVENT, { ...fallback, meeting_id: 'meeting-b' });
+
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith(en.toasts.diarization.backendFallback, {
+      description: en.toasts.diarization.backendFallbackDescription
+        .replace('{{requested}}', 'vulkan')
+        .replace('{{actual}}', 'cpu'),
+    });
+    expect(store.getState('meeting-a')).toBeNull();
+    store.dispose();
   });
 
   test('a pass for another meeting never touches this meeting', async () => {

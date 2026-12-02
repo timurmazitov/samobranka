@@ -470,7 +470,10 @@ pub async fn get_or_init_transcribe_cpp_provider_for_batch<R: Runtime>(
 /// The saved transcribe.cpp compute mode ("Авто / Vulkan / CPU"), read through
 /// the same transcript config the model comes from. Absent, unreadable or
 /// unknown values mean Auto, matching the column's schema default.
-async fn saved_transcribe_cpp_compute_mode<R: Runtime>(
+///
+/// Provider-agnostic: the diarization pass reads the same setting through this
+/// reader, so both engines follow one «режим вычислений».
+pub(crate) async fn saved_transcribe_cpp_compute_mode<R: Runtime>(
     app: &AppHandle<R>,
 ) -> crate::transcribe_cpp_engine::backend::ComputeMode {
     use crate::transcribe_cpp_engine::backend::ComputeMode;

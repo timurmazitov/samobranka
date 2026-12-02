@@ -11,12 +11,13 @@
  * injected instead, which is exactly what the stop flow uses.
  */
 
-import { describe, expect, mock, test } from 'bun:test';
+import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import en from '../../src/i18n/locales/en/translation.json';
 import ru from '../../src/i18n/locales/ru/translation.json';
 import {
   AUDIOCPP_DIARIZE_COMMAND,
+  DIARIZATION_BACKEND_WARNING_EVENT,
   DIARIZATION_PROGRESS_EVENT,
   DIARIZATION_STAGES,
   DIARIZATION_BAND_START,
@@ -25,8 +26,10 @@ import {
   TauriDiarizationClient,
   diarizationStatusMessage,
   hasInstalledDiarizationModel,
+  resetDiarizationBackendWarningLatch,
   shouldToastDiarizationStatus,
   shouldToastDiarizationUnavailable,
+  showDiarizationBackendWarning,
   showDiarizationFailure,
   startLiveDiarization,
   type DiarizationClient,
@@ -178,6 +181,73 @@ describe('showDiarizationFailure', () => {
       'Diarization failed',
       { description: en.speakers.failures.failed },
     ]);
+  });
+});
+
+describe('showDiarizationBackendWarning', () => {
+  // The once-per-app-session latch is module state; every test starts a
+  // "fresh session".
+  beforeEach(() => {
+    resetDiarizationBackendWarningLatch();
+  });
+
+  function recorder() {
+    const warning = mock((_message: string, _options?: { description?: string }) => {});
+    return { toast: { warning }, warning };
+  }
+
+  test('the event channel matches the native emitter', () => {
+    expect(DIARIZATION_BACKEND_WARNING_EVENT).toBe('diarization-backend-warning');
+  });
+
+  test('words the fallback from the catalog, interpolating the payload backend tokens', () => {
+    const { toast, warning } = recorder();
+
+    showDiarizationBackendWarning(toast, {
+      meeting_id: 'meeting-42',
+      requested: 'vulkan',
+      actual: 'cpu',
+    });
+
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning.mock.calls[0]).toEqual([
+      en.toasts.diarization.backendFallback,
+      {
+        description: en.toasts.diarization.backendFallbackDescription
+          .replace('{{requested}}', 'vulkan')
+          .replace('{{actual}}', 'cpu'),
+      },
+    ]);
+  });
+
+  test('the fallback strings never need the bare «бэкенд»/«backend» noun (glossary)', () => {
+    // GLOSSARY: the bare word «бэкенд» is an _Avoid_ for the compute-backend
+    // term, so the user-facing strings put the token itself in the subject
+    // slot («…потому что {{requested}} недоступен» / "…because {{requested}}
+    // is unavailable") instead of naming a backend.
+    for (const catalog of [en, ru]) {
+      expect(catalog.toasts.diarization.backendFallback).not.toMatch(/бэкенд|backend/i);
+      expect(catalog.toasts.diarization.backendFallbackDescription).not.toMatch(
+        /бэкенд|backend/i,
+      );
+    }
+  });
+
+  test('toasts at most once per app session, however many passes fall back', () => {
+    const { toast, warning } = recorder();
+
+    showDiarizationBackendWarning(toast, {
+      meeting_id: 'meeting-1',
+      requested: 'vulkan',
+      actual: 'cpu',
+    });
+    showDiarizationBackendWarning(toast, {
+      meeting_id: 'meeting-2',
+      requested: 'vulkan',
+      actual: 'cpu',
+    });
+
+    expect(warning).toHaveBeenCalledTimes(1);
   });
 });
 

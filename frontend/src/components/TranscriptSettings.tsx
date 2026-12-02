@@ -17,8 +17,9 @@ export interface TranscriptModelProps {
     model: string;
     apiKey?: string | null;
     /**
-     * Transcribe.cpp compute mode («режим вычислений»): 'auto' | 'vulkan' |
-     * 'cpu'. Absent means 'auto' (the backend column's schema default).
+     * Shared compute mode («режим вычислений») for transcription and speaker
+     * diarization: 'auto' | 'vulkan' | 'cpu'. Absent means 'auto' (the
+     * backend column's schema default).
      */
     transcribeBackend?: 'auto' | 'vulkan' | 'cpu';
 }
@@ -108,6 +109,9 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 <SelectItem value="cpu">{t('settingsTranscription.transcribeBackendCpu')}</SelectItem>
                             </SelectContent>
                         </Select>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                            {t('settingsTranscription.transcribeBackendDescription')}
+                        </p>
                     </div>
                     <TranscribeCppModelManager
                         selectedModel={transcriptModelConfig.model}

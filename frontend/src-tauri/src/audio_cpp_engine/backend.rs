@@ -18,6 +18,7 @@
 //! installed model.
 
 use crate::audio::{GpuType, HardwareProfile};
+use crate::transcribe_cpp_engine::ComputeMode;
 
 use super::wrapper::BackendConfig;
 
@@ -71,6 +72,34 @@ pub fn autodetect_backend() -> AudioCppBackend {
     AudioCppBackend::autodetect(HardwareProfile::detect().gpu_type)
 }
 
+/// The backend a compute mode («режим вычислений», the setting shared with
+/// transcribe.cpp) asks for on a machine with the given GPU.
+///
+/// Pure over the injected GPU type so the mapping is tested without a native
+/// library or a particular machine: `auto` defers to the hardware autodetect
+/// (the behavior from before the mode was shared), `vulkan` and `cpu` pin the
+/// backend. Unknown setting values never reach here as anything but `Auto`:
+/// `ComputeMode::parse` already maps them.
+pub fn backend_for_mode(mode: ComputeMode, gpu: GpuType) -> AudioCppBackend {
+    match mode {
+        ComputeMode::Auto => AudioCppBackend::autodetect(gpu),
+        ComputeMode::Vulkan => AudioCppBackend::Vulkan,
+        ComputeMode::Cpu => AudioCppBackend::Cpu,
+    }
+}
+
+/// The backend the saved compute mode asks for on this machine: `auto` keeps
+/// the cached hardware-profile autodetect; explicit modes pin the backend
+/// without consulting the hardware profile.
+pub fn backend_for_saved_mode(mode: ComputeMode) -> AudioCppBackend {
+    match mode {
+        ComputeMode::Auto => autodetect_backend(),
+        // An explicit mode pins the backend whatever the machine has, so the
+        // GPU type handed to the pure mapping is irrelevant on this path.
+        other => backend_for_mode(other, GpuType::None),
+    }
+}
+
 /// The `audiocpp_backend_config` for a session on the given backend:
 /// explicit backend token, default device, and every hardware thread
 /// (the library never touches the global OpenMP thread count).
@@ -117,6 +146,64 @@ mod tests {
         for gpu in [GpuType::None, GpuType::Metal, GpuType::OpenCL] {
             assert_eq!(AudioCppBackend::autodetect(gpu), AudioCppBackend::Cpu);
         }
+    }
+
+    #[test]
+    fn an_explicit_compute_mode_pins_the_backend() {
+        // The shared compute mode («режим вычислений»): vulkan and cpu pin
+        // the backend whatever the machine has.
+        for gpu in [GpuType::Cuda, GpuType::Vulkan, GpuType::None] {
+            assert_eq!(
+                backend_for_mode(ComputeMode::Vulkan, gpu),
+                AudioCppBackend::Vulkan
+            );
+            assert_eq!(backend_for_mode(ComputeMode::Cpu, gpu), AudioCppBackend::Cpu);
+        }
+    }
+
+    #[test]
+    fn auto_keeps_the_hardware_autodetect() {
+        // The behavior from before the mode was shared: the detected GPU
+        // decides, NVIDIA included (served by the Vulkan variant).
+        assert_eq!(
+            backend_for_mode(ComputeMode::Auto, GpuType::Cuda),
+            AudioCppBackend::Vulkan
+        );
+        assert_eq!(
+            backend_for_mode(ComputeMode::Auto, GpuType::Vulkan),
+            AudioCppBackend::Vulkan
+        );
+        for gpu in [GpuType::None, GpuType::Metal, GpuType::OpenCL] {
+            assert_eq!(backend_for_mode(ComputeMode::Auto, gpu), AudioCppBackend::Cpu);
+        }
+    }
+
+    #[test]
+    fn an_unknown_saved_value_maps_like_auto() {
+        // ComputeMode::parse tolerates unknown setting tokens as Auto, so an
+        // unknown value must behave exactly like Auto here.
+        let mode = ComputeMode::parse(Some("cuda"));
+        assert_eq!(mode, ComputeMode::Auto);
+        assert_eq!(
+            backend_for_mode(mode, GpuType::Vulkan),
+            AudioCppBackend::Vulkan
+        );
+        assert_eq!(
+            backend_for_mode(mode, GpuType::None),
+            AudioCppBackend::Cpu
+        );
+    }
+
+    #[test]
+    fn the_saved_mode_pins_the_backend_without_hardware_detection() {
+        // Explicit modes never consult the hardware profile; the auto arm is
+        // the cached autodetect itself (host-dependent, covered by the pure
+        // mapping tests above).
+        assert_eq!(
+            backend_for_saved_mode(ComputeMode::Vulkan),
+            AudioCppBackend::Vulkan
+        );
+        assert_eq!(backend_for_saved_mode(ComputeMode::Cpu), AudioCppBackend::Cpu);
     }
 
     #[test]

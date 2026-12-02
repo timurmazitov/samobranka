@@ -1,0 +1,55 @@
+Architecture sync: billing service database migration. Tuesday, November 10, 15:00–16:00 UTC. Attendees: Marcus (staff engineer, host), Priya (backend lead), Tomás (SRE), Lena (data engineer).
+
+[00:00:10] Marcus: Thanks for joining. Agenda today: we need to decide how we migrate the billing service off the shared Postgres cluster onto its own instance, and we need a rollout plan that finance signs off on. Priya, you have the proposal doc — walk us through it.
+
+[00:00:40] Priya: Sure. Short version: the shared cluster is at 78% CPU during invoice runs, and the noisy neighbour problem is now affecting two other services. The billing schema is the biggest tenant — about 340 gigabytes, growing six to eight gigs a month. The proposal is logical replication to a dedicated instance, then a controlled cutover. I see two options for cutover: either a short maintenance window with a write freeze, or a dual-write phase with gradual traffic shifting.
+
+[00:01:35] Tomás: Let me push back on dual-write straight away. Every dual-write system I've operated eventually drifted — you end up writing reconciliation tooling that outlives the migration itself. For a billing system, drift means money discrepancies. I'd rather take a maintenance window.
+
+[00:01:58] Lena: I generally agree, but a write freeze on billing means the invoicing pipeline stops. Month-end close is on the 28th. How long are we talking?
+
+[00:02:10] Priya: My estimate for the freeze is 40 to 70 minutes. That's final sync catch-up, sequence resets, and flipping the connection strings through the config service. I've done a rehearsal on a restored snapshot — 38 minutes, but that was without the application connection draining.
+
+[00:02:35] Marcus: 70 minutes is a lot for finance. Could we do the cutover right after the invoice run instead of before month-end? Invoice generation is the heavy write burst; right after it, the system is mostly quiet reads.
+
+[00:02:52] Priya: That's actually a good point. The quietest window is the night after invoices go out — historically under 200 writes per minute, mostly status updates.
+
+[00:03:05] Tomás: Works for me, but I want a hard rollback plan. Concretely: the old cluster stays the primary until we explicitly promote the new one, and for 72 hours after cutover we keep replication running in reverse so we can fail back without data loss. If we can't reverse-replicate because of schema changes, then no go.
+
+[00:03:32] Priya: No schema changes planned during the migration window — I froze the migration backlog for that week already. Reverse replication is fine, the schemas are identical. One catch: the new instance is Postgres 16, the old one is 14. Logical replication across those versions works, but there are two edge cases with generated columns I want to test.
+
+[00:04:00] Lena: On the data side, I'll take ownership of validation. Plan: row counts per table, checksums on the thirty largest tables, plus a business-level check — sum of all open invoice amounts must match to the cent. I'll write the validation script this week and we run it as a gate before the freeze even starts.
+
+[00:04:28] Marcus: Good. What about the application changes? Connection pooling, retries?
+
+[00:04:35] Priya: The service already reads the primary endpoint from the config service, so the flip is a config change. But there's one hidden dependency: the reporting job connects directly with a hardcoded host from 2023. Nobody remembers why. I need to find the owner or fix it ourselves.
+
+[00:04:58] Tomás: I can grep the deploy history for that job. If it's orphaned, we repoint it in the same change window. Also — backups. New instance needs its backup schedule verified before cutover, not after. I'll treat "first successful backup completed" as a blocking checklist item.
+
+[00:05:20] Marcus: Agreed. Let me also raise the awkward topic: cost. The dedicated instance is roughly 1.9x the current allocated cost. Finance already flagged it. The counter-argument is that we stop paying for the extra capacity on the shared cluster once billing moves off — net increase is closer to 1.3x.
+
+[00:05:45] Priya: I'll prepare the cost breakdown with the shared-cluster capacity release included. If finance still pushes back, the fallback is a smaller instance with vertical resize later — resizing is an hour of downtime, which we're accepting anyway during the cutover.
+
+[00:06:05] Lena: Small ask from my side: once we're on Postgres 16, can we enable the new JSON functions for the analytics replica? There are three dashboards doing painful workarounds.
+
+[00:06:18] Priya: File it as a follow-up ticket, not part of this migration. Keep the blast radius small.
+
+[00:06:25] Lena: Fair.
+
+[00:06:27] Marcus: Okay, decisions. One: we go with the maintenance-window cutover, no dual-write. Two: the window is the night after the December invoice run, target freeze under 45 minutes, hard abort at 75. Three: reverse replication stays on for 72 hours post-cutover, old cluster decommission only after Lena's validation passes and a full week of clean operation. Four: backups verified as a blocking item. Anything missing?
+
+[00:07:05] Tomás: One more — load testing. Before cutover we should replay a production traffic sample against the new instance to catch plan regressions on 16. I'll set up pgbench with a captured workload, two evenings of work.
+
+[00:07:22] Marcus: Add it to the checklist. Action items then. Priya: rehearse the cutover once more including connection draining, and prepare the finance cost breakdown — both by next Friday. Tomás: find the owner of the hardcoded reporting connection, verify backup schedule on the new instance, set up the traffic replay. Lena: validation script with row counts, checksums, and the invoice-sum check — ready for review by Thursday. I'll book the change window with finance and update the migration runbook with today's decisions.
+
+[00:08:05] Priya: One tiny thing before we close — the doc also proposes renaming the schema from "billing_v2" to just "billing" during the move. Cheap to do now, painful later.
+
+[00:08:18] Marcus: I like it, but it touches every query. Estimate?
+
+[00:08:24] Priya: It's a search-and-replace across four repos plus a compatibility view for a week. Half a day.
+
+[00:08:32] Marcus: Do it as part of the cutover, behind the same change ticket. Okay, thanks everyone — productive session. Same time next week for the checklist review?
+
+[00:08:45] All: Works. / Thanks, bye.
+
+[00:08:50] Marcus: Oh, and unrelated — the team lunch on Friday moved to the Italian place on Fifth, invite is in the calendar. Don't let me forget to expense the retro board. Okay, now really done.

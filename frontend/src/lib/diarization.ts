@@ -223,6 +223,32 @@ export interface DiarizationProgressPayload {
 }
 
 /**
+ * The native channel announcing that a diarization pass fell back to a
+ * different compute backend than the one the shared compute mode requested
+ * (Vulkan → CPU on a machine without a working Vulkan driver). Native code
+ * emits it once per pass, right after the model load reports the fallback and
+ * before inference starts; the existing pass channels keep their forms.
+ */
+export const DIARIZATION_BACKEND_WARNING_EVENT = 'diarization-backend-warning';
+
+/**
+ * Payload of the `diarization-backend-warning` event. The backend tokens are
+ * the native `AudioCppBackend::session_token()` strings (`vulkan` / `cpu`);
+ * `requested` is the token that was attempted (in `auto` mode with a detected
+ * GPU that is `vulkan`), `actual` the one the session runs on. The structured
+ * pair — not a ready-made sentence — is what lets the toast be fully
+ * translated.
+ */
+export interface DiarizationBackendWarningPayload {
+  /** The meeting whose pass fell back. */
+  meeting_id: string;
+  /** The compute-backend token the pass asked for. */
+  requested: string;
+  /** The compute-backend token the pass actually runs on. */
+  actual: string;
+}
+
+/**
  * The bottom of the diarization band on the import/retranscription bar scale.
  * The native milestones of both batch paths stop exactly here (see
  * `import.rs`/`retranscription.rs`'s `DIARIZATION_BAND_START`), and the last
@@ -434,6 +460,10 @@ const tauriPassListen: DiarizationPassListen = async (event, handler) => {
   return listen(event, handler);
 };
 
+/** Default backend-warning sink: silent, so tests and a plain browser preview
+ * stay quiet; the production store injects sonner's `toast`. */
+const silentBackendWarningToast: DiarizationBackendWarningToast = { warning: () => {} };
+
 /** The terminal events that end a pass; each keeps its own channel and
  * payload form — the store only reads `meeting_id` to know which pass. */
 const PASS_TERMINAL_EVENTS = [
@@ -448,16 +478,18 @@ const PASS_TERMINAL_EVENTS = [
  * status sequence all subscribe here, so a detached pass keeps its
  * indicator alive across dialogs closing and navigation.
  *
- * A single listener set for the pass channel plus the three terminals backs
- * the whole store; it is attached when the first subscriber arrives and
- * dropped when the last one leaves, mirroring the injectable-bridge pattern
- * of the diarization hooks. A bridge that is not ready yet (unit tests, a
- * plain browser preview, a page-load race) only logs: the store stays empty
- * and every later subscriber retries the attach while nothing listens, so
- * the store recovers as soon as the bridge is there.
+ * A single listener set for the pass channel, the three terminals and the
+ * backend-fallback warning backs the whole store; it is attached when the
+ * first subscriber arrives and dropped when the last one leaves, mirroring
+ * the injectable-bridge pattern of the diarization hooks. A bridge that is
+ * not ready yet (unit tests, a plain browser preview, a page-load race) only
+ * logs: the store stays empty and every later subscriber retries the attach
+ * while nothing listens, so the store recovers as soon as the bridge is
+ * there.
  */
 export class DiarizationPassStore {
   private readonly listenImpl: DiarizationPassListen;
+  private readonly backendWarningToast: DiarizationBackendWarningToast;
   private readonly states = new Map<string, DiarizationPassState>();
   /**
    * Terminals already seen per meeting, kept after the pass state is dropped.
@@ -495,8 +527,12 @@ export class DiarizationPassStore {
   private generation = 0;
   private settledPromise: Promise<void> = Promise.resolve();
 
-  constructor(listenImpl: DiarizationPassListen = tauriPassListen) {
+  constructor(
+    listenImpl: DiarizationPassListen = tauriPassListen,
+    backendWarningToast: DiarizationBackendWarningToast = silentBackendWarningToast,
+  ) {
     this.listenImpl = listenImpl;
+    this.backendWarningToast = backendWarningToast;
   }
 
   /** The state of one meeting, or `null` when no pass is known for it. */
@@ -604,7 +640,7 @@ export class DiarizationPassStore {
   }
 
   /**
-   * Attaches the four listeners once, guarding against a stop that lands
+   * Attaches the five listeners once, guarding against a stop that lands
    * while they are still registering (React StrictMode mounts, unmounts and
    * remounts): a registration that loses the generation race tears itself
    * down instead of orphaning listeners that would notify a dead subscriber.
@@ -620,7 +656,11 @@ export class DiarizationPassStore {
     const settle = () => {
       if (this.startGeneration === generation) this.startInFlight = false;
     };
-    const names: string[] = [DIARIZATION_PROGRESS_EVENT, ...PASS_TERMINAL_EVENTS];
+    const names: string[] = [
+      DIARIZATION_PROGRESS_EVENT,
+      ...PASS_TERMINAL_EVENTS,
+      DIARIZATION_BACKEND_WARNING_EVENT,
+    ];
     this.settledPromise = (async () => {
       const unlisteners: Array<() => void> = [];
       const abandon = () => {
@@ -676,6 +716,16 @@ export class DiarizationPassStore {
   }
 
   private handle(name: string, payload: unknown): void {
+    // The backend-fallback warning is not per-meeting pass state: it is a
+    // global toast (at most one per app session, enforced by the helper), so
+    // it is handled before the pass-state reducer and never touches `states`.
+    if (name === DIARIZATION_BACKEND_WARNING_EVENT) {
+      showDiarizationBackendWarning(
+        this.backendWarningToast,
+        payload as DiarizationBackendWarningPayload,
+      );
+      return;
+    }
     const record = (payload ?? {}) as Record<string, unknown>;
     const meetingId = typeof record.meeting_id === 'string' ? record.meeting_id : undefined;
     if (name === DIARIZATION_PROGRESS_EVENT) {
@@ -882,6 +932,49 @@ export function showDiarizationFailure(
       info?.message,
       'speakers.failures.failed',
     ),
+  });
+}
+
+/** What a backend-fallback warning toast needs from the toast library. */
+export interface DiarizationBackendWarningToast {
+  warning(message: string, options?: { description?: string }): void;
+}
+
+/**
+ * Whether the backend-fallback warning already toasted in this app session.
+ * The dedup lives on the frontend (the native WARN log stays per-fallback):
+ * the toast interrupts once, and every later fallback in the same session
+ * stays silent.
+ */
+let backendWarningToasted = false;
+
+/** Starts a fresh "app session" for the warning latch (tests). */
+export function resetDiarizationBackendWarningLatch(): void {
+  backendWarningToasted = false;
+}
+
+/**
+ * The one place that words a diarization backend fallback.
+ *
+ * Every fallback toasts — including `auto` mode, a deliberate divergence from
+ * transcribe.cpp's silent degradation: the diarization autodetect is a file
+ * heuristic that is wrong exactly on the machines that fall back, so the user
+ * hears about it. The title and the description both come from the catalog;
+ * the description interpolates the payload's backend tokens, so the sentence
+ * stays truthful for any requested/actual pair. At most one toast per app
+ * session (see the latch above).
+ */
+export function showDiarizationBackendWarning(
+  toast: DiarizationBackendWarningToast,
+  payload: DiarizationBackendWarningPayload,
+): void {
+  if (backendWarningToasted) return;
+  backendWarningToasted = true;
+  toast.warning(i18n.t('toasts.diarization.backendFallback'), {
+    description: i18n.t('toasts.diarization.backendFallbackDescription', {
+      requested: payload.requested,
+      actual: payload.actual,
+    }),
   });
 }
 

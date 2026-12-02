@@ -5,10 +5,11 @@ walkthrough (system packages, sidecar, native runtime staging, troubleshooting)
 see [RUNNING_LINUX.md](RUNNING_LINUX.md); for cross-platform build notes see
 [BUILDING.md](BUILDING.md).
 
-There are no compile-time GPU build variants. The app compiles CPU-only; the
-single transcription engine (transcribe.cpp) decides its compute mode at
-runtime (Auto / Vulkan / CPU) and uses the system Vulkan loader from the GPU
-drivers. See the [GPU acceleration guide](GPU_ACCELERATION.md).
+There are no compile-time GPU build variants. The app compiles CPU-only; all
+three native runtimes — transcribe.cpp (transcription), audio.cpp
+(diarization) and llama.cpp (summaries) — decide their compute mode at
+runtime (Auto / Vulkan / CPU, one shared setting) and use the system Vulkan
+loader from the GPU drivers. See the [GPU acceleration guide](GPU_ACCELERATION.md).
 
 ---
 
@@ -19,13 +20,13 @@ drivers. See the [GPU acceleration guide](GPU_ACCELERATION.md).
 ```bash
 # Ubuntu/Debian
 sudo apt update
-sudo apt install build-essential cmake git
+sudo apt install build-essential git
 
 # Fedora/RHEL
-sudo dnf install gcc-c++ cmake git
+sudo dnf install gcc-c++ git
 
 # Arch Linux
-sudo pacman -S base-devel cmake git
+sudo pacman -S base-devel git
 ```
 
 ### 2. Prepare the Native Pieces
@@ -36,6 +37,7 @@ From the repository root, after the [first-run sidecar setup](BUILDING.md#first-
 cd frontend
 pnpm install --frozen-lockfile
 pnpm run stage:transcribe
+pnpm run stage:llama
 ```
 
 ### 3. Build and Run

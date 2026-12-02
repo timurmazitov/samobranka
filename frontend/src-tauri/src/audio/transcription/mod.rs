@@ -12,7 +12,9 @@ pub mod transcribe_cpp_provider;
 pub mod worker;
 
 // Re-export commonly used types
-pub use audio_cpp_diarizer::{AudioCppDiarizer, DiarizationError, DiarizerLoadError};
+pub use audio_cpp_diarizer::{
+    AudioCppDiarizer, DiarizationBackendReport, DiarizationError, DiarizerLoadError,
+};
 pub use diarization::{attribute_segments_to_speakers, SpeakerTurnInterval};
 pub use diarization_service::{
     apply_speaker_labels, decide_diarization, diarize_recording_folder_with_model,

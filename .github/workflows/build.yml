@@ -108,63 +108,15 @@ jobs:
           # Only aarch64-apple-darwin for Apple Silicon (no Intel support)
           targets: ${{ contains(inputs.platform, 'macos') && 'aarch64-apple-darwin' || '' }}
 
-      - name: Configure portable Windows native build
-        id: windows-portability
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          PORTABLE_BUILD_PROFILE: ${{ steps.build-profile.outputs.profile }}
-        run: |
-          $cmakeHook = (Join-Path $env:GITHUB_WORKSPACE ".github/force-portable-ggml.cmake").Replace('\', '/')
-          "CMAKE_PROJECT_INCLUDE=$cmakeHook" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "RUSTFLAGS=-C target-cpu=x86-64-v2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-          # The verifier checks the llama-helper sidecar's ggml CMake cache.
-          # The sidecar is built without an explicit --target, so its cache
-          # lands in the host target/<profile> directory.
-          $buildDirectory = "target/$env:PORTABLE_BUILD_PROFILE"
-          $configPath = (Join-Path $env:RUNNER_TEMP "tauri.windows-portable.conf.json").Replace('\', '/')
-          @{
-            build = @{
-              beforeBundleCommand = @{
-                script = "node .github/verify-portable-ggml.cjs $buildDirectory"
-                cwd = $env:GITHUB_WORKSPACE
-              }
-            }
-          } | ConvertTo-Json -Depth 4 | Set-Content -Path $configPath -Encoding utf8
-          "args=--config `"$configPath`"" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Configure portable Linux native build
-        id: linux-portability
-        if: runner.os == 'Linux' && inputs.target == 'x86_64-unknown-linux-gnu'
-        shell: bash
-        env:
-          PORTABLE_BUILD_PROFILE: ${{ steps.build-profile.outputs.profile }}
-        run: |
-          echo "CMAKE_PROJECT_INCLUDE=$GITHUB_WORKSPACE/.github/force-portable-ggml.cmake" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C target-cpu=x86-64-v2" >> "$GITHUB_ENV"
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-
-          # The verifier checks the llama-helper sidecar's ggml CMake cache;
-          # the sidecar builds without an explicit --target, so its cache
-          # lands in the host target/<profile> directory.
-          directory = Path('target') / os.environ['PORTABLE_BUILD_PROFILE']
-          config = Path(os.environ['RUNNER_TEMP']) / 'tauri.linux-portable.conf.json'
-          config.write_text(json.dumps({'build': {'beforeBundleCommand': {
-              'script': f'node .github/verify-portable-ggml.cjs {directory}',
-              'cwd': os.environ['GITHUB_WORKSPACE'],
-          }}}))
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'args=--config "{config}"\n')
-          PY
-
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
-          prefix-key: ${{ runner.os == 'Windows' && 'windows-portable-v1' || (runner.os == 'Linux' && inputs.target == 'x86_64-unknown-linux-gnu' && 'linux-portable-v1') || 'v0-rust' }}
+          # Single namespace: the portable-build flag segregation
+          # (windows-portable-v1/linux-portable-v1) went away together with
+          # the static llama.cpp build; the new prefix also keeps caches
+          # built with the old RUSTFLAGS from being restored.
+          prefix-key: v0-rust
           key: ${{ inputs.platform }}-${{ inputs.target }}-v3
 
       - name: install dependencies (ubuntu 22.04)
@@ -250,27 +202,23 @@ jobs:
         working-directory: frontend
         run: node scripts/stage-transcribe-native.mjs --verify
 
-      - name: Prepare Vulkan SDK for Ubuntu 22.04
-        if: contains(inputs.platform, 'ubuntu-22.04')
-        run: |
-          curl -fL --retry 3 https://sdk.lunarg.com/sdk/download/1.4.363.0/linux/vulkansdk-linux-x86_64-1.4.363.0.tar.xz -o "$RUNNER_TEMP/vulkan-sdk.tar.xz"
-          echo "197962f5cbf80baf2775a03336a01cee7c8745686c65aaa70d3f751ade4d7e43  $RUNNER_TEMP/vulkan-sdk.tar.xz" | sha256sum -c -
-          tar -xf "$RUNNER_TEMP/vulkan-sdk.tar.xz" -C "$RUNNER_TEMP"
-          source "$RUNNER_TEMP/1.4.363.0/setup-env.sh" --set-dep-ld
-          test -f "$VULKAN_SDK/include/vulkan/vulkan.h"
-          test -f "$VULKAN_SDK/lib/VulkanLoader/lib/libvulkan.so"
-          echo "LIBRARY_PATH=$VULKAN_SDK/lib/VulkanLoader/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
-          "$VULKAN_SDK/bin/glslc" --version
-          echo "VULKAN_SDK=$VULKAN_SDK" >> "$GITHUB_ENV"
-          echo "$VULKAN_SDK/bin" >> "$GITHUB_PATH"
-          echo "CMAKE_PREFIX_PATH=$CMAKE_PREFIX_PATH" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-
       - name: Install frontend dependencies
         run: |
           cd frontend
           pnpm install --frozen-lockfile
+
+      - name: Stage llama.cpp runtime for bundling
+        # The script self-selects the lane (ubuntu-vulkan-x64 / win-vulkan-x64
+        # / macos-arm64) and hash-pins the archive; tauri.windows.conf.json
+        # maps frontend/src-tauri/llama-runtime into the Windows install root
+        # (on Linux/macOS no runtime-dir bundling mechanism exists yet — the
+        # same pre-existing gap as transcribecpp-runtime).
+        working-directory: frontend
+        run: pnpm run stage:llama
+
+      - name: Verify llama.cpp runtime staging
+        working-directory: frontend
+        run: pnpm run stage:llama --verify
 
       - name: rustup install target
         if: ${{ inputs.target != '' && !contains(inputs.target, 'unknown-linux-gnu') && !contains(inputs.target, 'pc-windows-msvc') }}
@@ -317,13 +265,10 @@ jobs:
         if: contains(inputs.platform, 'windows')
         shell: pwsh
         run: |
-          # Build llama-helper without GPU features (CPU-only)
-          # Note: Vulkan build has CMake race condition issues with llama-cpp-sys-2
-          # llama-helper is for LLM inference and works fine on CPU
-          Write-Host "Building llama-helper sidecar (CPU-only)..."
+          # The sidecar dlopens the staged llama.cpp runtime at execution;
+          # there is nothing to compile but Rust.
+          Write-Host "Building llama-helper sidecar..."
 
-          # llama.cpp's bundled cpp-httplib does not compile against OpenSSL 4 (const X509_NAME); the helper never uses HTTPS, so build it without OpenSSL.
-          $env:CMAKE_DISABLE_FIND_PACKAGE_OpenSSL = "TRUE"
           cargo build --release -p llama-helper
 
           if ($LASTEXITCODE -ne 0) {
@@ -344,19 +289,9 @@ jobs:
         run: |
           echo "Building llama-helper sidecar..."
 
-          # Determine llama-helper features based on platform
-          LLAMA_FEATURES=""
-          if [[ "${{ inputs.platform }}" == *"macos"* ]]; then
-            LLAMA_FEATURES="--features metal"
-            echo "Using Metal GPU acceleration for macOS"
-          elif [[ "${{ inputs.platform }}" == *"ubuntu"* ]]; then
-            LLAMA_FEATURES="--features vulkan"
-            echo "Using Vulkan GPU acceleration for Linux"
-          fi
-
-          # Build llama-helper from workspace root
-          # llama.cpp's bundled cpp-httplib does not compile against OpenSSL 4 (const X509_NAME); the helper never uses HTTPS, so build it without OpenSSL.
-          CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE cargo build --release -p llama-helper $LLAMA_FEATURES
+          # The sidecar dlopens the staged llama.cpp runtime at execution;
+          # there is nothing to compile but Rust.
+          cargo build --release -p llama-helper
 
           # Determine target triple and binary extension
           TARGET="${{ inputs.target }}"
@@ -409,7 +344,7 @@ jobs:
           tagName: ${{ inputs.release-id && runner.os != 'Linux' && format('v{0}', steps.get-version.outputs.version) || '' }}
           releaseName: ${{ inputs.release-id && runner.os != 'Linux' && format('v{0}', steps.get-version.outputs.version) || '' }}
           releaseId: ${{ runner.os != 'Linux' && inputs.release-id || '' }}
-          args: ${{ inputs.build-args }} ${{ steps.windows-portability.outputs.args }} ${{ steps.linux-portability.outputs.args }}
+          args: ${{ inputs.build-args }}
 
       - name: Upload artifacts (macOS)
         if: inputs.upload-artifacts && contains(inputs.platform, 'macos')
