@@ -58,6 +58,116 @@ fn load_needed(
     }
 }
 
+/// What one load attempt produced: the loaded value plus the
+/// requested-vs-actual backend report computed for it.
+#[derive(Debug)]
+pub struct LoadAttempt<T> {
+    pub value: T,
+    pub report: backend::BackendReport,
+}
+
+/// One planned load attempt: the backend token it targets — the selected GPU
+/// device's backend (lowercased) when layers are offloaded, otherwise
+/// `"cpu"` — plus the attempt's outcome. The token accompanies failures too:
+/// it decides whether the managed CPU retry applies (only a failed non-CPU
+/// attempt is retried — retrying a failed CPU attempt would repeat the
+/// identical load) and names the attempted backend in the `prepare` report.
+#[derive(Debug)]
+pub struct PlannedAttempt<T> {
+    pub attempted: String,
+    pub result: Result<LoadAttempt<T>>,
+}
+
+/// The managed fallback's outcome: the loaded value, the backend token it
+/// actually runs on, and whether the CPU retry was needed. `requested` is
+/// what the `prepare` response reports under that name: the honored request
+/// token when the first attempt succeeded (upstream degradation included —
+/// the app compares it with `actual`), or the attempted GPU backend when the
+/// managed retry produced the load (see [`backend::LoadedBackendReport`]).
+#[derive(Debug)]
+pub struct FallbackLoad<T> {
+    pub value: T,
+    pub requested: String,
+    pub actual: String,
+    pub fell_back: bool,
+}
+
+/// Loads through the injected `attempt` factory with the managed
+/// Vulkan→CPU retry (the audio.cpp `create_session_with_fallback` pattern):
+/// when model/context creation on a non-CPU backend fails — for any reason,
+/// with no native error classification — the load is retried exactly once on
+/// CPU. A failed attempt that already targeted the CPU is not retried (the
+/// retry would repeat the identical load); when the retry also fails, the
+/// retry's error is returned and both errors are in the log.
+///
+/// The retry is not sticky: nothing here caches the degradation, so the next
+/// load (a new model, context size or backend, or a sidecar restart) tries
+/// the requested mode again.
+fn load_with_fallback<T>(
+    requested: BackendRequest,
+    mut attempt: impl FnMut(BackendRequest) -> PlannedAttempt<T>,
+) -> Result<FallbackLoad<T>> {
+    let first = attempt(requested);
+    let attempted = first.attempted;
+    match first.result {
+        Ok(outcome) => Ok(FallbackLoad {
+            value: outcome.value,
+            requested: requested.as_str().to_string(),
+            actual: outcome.report.actual,
+            fell_back: false,
+        }),
+        Err(error) if attempted == "cpu" => Err(error),
+        Err(error) => {
+            eprintln!(
+                "⚠️ WARN: model/context creation on the attempted '{attempted}' backend failed: {error:#}; falling back to 'cpu'"
+            );
+            match attempt(BackendRequest::Cpu).result {
+                Ok(outcome) => Ok(FallbackLoad {
+                    value: outcome.value,
+                    requested: attempted,
+                    actual: outcome.report.actual,
+                    fell_back: true,
+                }),
+                Err(retry_error) => {
+                    eprintln!(
+                        "⚠️ WARN: the 'cpu' fallback attempt failed as well: {retry_error:#} \
+                         (original '{attempted}' error: {error:#})"
+                    );
+                    Err(retry_error)
+                }
+            }
+        }
+    }
+}
+
+/// Conservative thread default: max(1, (cores / 2) + 2), so the UI thread is
+/// never starved. Shared by the load-time validation context and the
+/// per-request generation contexts.
+fn default_threads() -> i32 {
+    std::thread::available_parallelism()
+        .map(|n| {
+            let cores = n.get() as i32;
+            ((cores / 2) + 2).max(1)
+        })
+        .unwrap_or(2)
+}
+
+/// Context params for a full-size KV cache and batch; one builder so the
+/// load-time validation context and the per-request contexts can never
+/// diverge.
+fn context_params(
+    api: &LlamaApi,
+    context_size: u32,
+    threads: i32,
+) -> crate::ffi::llama_context_params {
+    let mut params = unsafe { (api.context_default_params)() };
+    params.n_ctx = context_size;
+    params.n_batch = context_size;
+    params.n_threads = threads;
+    params.n_threads_batch = threads;
+    params
+}
+
 pub struct ModelState {
     // Field order matters: the model must drop before the runtime, whose
     // Drop calls llama_backend_free.
@@ -67,6 +177,9 @@ pub struct ModelState {
     /// The backend the loaded model was loaded with (meaningful only while
     /// `model` is Some).
     backend: BackendRequest,
+    /// The requested-vs-actual outcome of the current load (Some exactly
+    /// while `model` is Some); a skipped reload re-reports it.
+    loaded_report: Option<backend::LoadedBackendReport>,
     last_activity: Arc<AtomicU64>,
     runtime: LlamaRuntime,
 }
@@ -79,6 +192,7 @@ impl ModelState {
             model_path: None,
             context_size: 2048,
             backend: BackendRequest::Auto,
+            loaded_report: None,
             last_activity: Arc::new(AtomicU64::new(Self::current_timestamp())),
             runtime,
         })
@@ -100,12 +214,22 @@ impl ModelState {
         Self::current_timestamp() - self.last_activity.load(Ordering::SeqCst)
     }
 
+    /// Loads the model when path, context size or requested backend changed
+    /// (see [`load_needed`]) and returns the load's backend report; a skipped
+    /// reload re-reports the current load's outcome. The load goes through
+    /// the managed Vulkan→CPU retry ([`load_with_fallback`]): one attempt
+    /// validates model AND context creation on the requested backend, and a
+    /// failure there is retried exactly once on CPU. The retry is not
+    /// sticky — the stored backend stays the requested one, so nothing here
+    /// turns a fallback into a preference; a later load trigger (new model,
+    /// context size, backend, or a sidecar restart) tries the requested mode
+    /// again.
     pub fn load_model_if_needed(
         &mut self,
         model_path: PathBuf,
         context_size: u32,
         backend: BackendRequest,
-    ) -> Result<()> {
+    ) -> Result<backend::LoadedBackendReport> {
         // Skip the reload only when nothing relevant changed (path, context
         // size AND requested backend — see load_needed).
         let loaded = self
@@ -115,7 +239,10 @@ impl ModelState {
         if !load_needed(loaded, &model_path, context_size, backend) {
             eprintln!("✓ Model already loaded");
             self.update_activity();
-            return Ok(());
+            return Ok(self
+                .loaded_report
+                .clone()
+                .expect("a loaded model always has a backend report"));
         }
 
         eprintln!(
@@ -124,52 +251,98 @@ impl ModelState {
             backend.as_str()
         );
 
-        // GPU layers from the historic heuristic fed with the real free VRAM
-        // of the device this load will offload to (ggml_backend_dev_memory).
-        let (gpu_layers, selected) =
-            layers::default_gpu_layers(&self.runtime, &model_path, context_size, backend);
+        let runtime = &self.runtime;
+        let path = model_path.as_path();
+        let attempt = |attempt_backend: BackendRequest| -> PlannedAttempt<Model> {
+            // GPU layers from the historic heuristic fed with the real free
+            // VRAM of the device this attempt offloads to
+            // (ggml_backend_dev_memory).
+            let (gpu_layers, selected) =
+                layers::default_gpu_layers(runtime, path, context_size, attempt_backend);
 
-        // Requested-vs-actual backend comparison, computed at every load.
-        // TICKET 07 SEAM: the managed Vulkan→CPU retry (on model/context
-        // creation error) and the `summary-backend-warning` event hang off
-        // this report — `backend.as_str()` and `report.actual` are exactly
-        // the event payload. Here the mismatch is only logged: upstream
-        // degradation (no eligible device → CPU) is the designed behavior.
-        let report = backend::report_actual_backend(
-            backend,
-            selected.as_ref().map(|device| device.backend.as_str()),
-            gpu_layers,
-        );
-        if report.mismatch {
-            eprintln!(
-                "⚠️ WARN: requested compute backend '{}' but the model will run on '{}'",
-                backend.as_str(),
-                report.actual
-            );
-        } else {
-            eprintln!(
-                "   • Compute backend: requested {}, actual {}",
-                backend.as_str(),
-                report.actual
-            );
-        }
+            // The token this attempt actually targets: the selected GPU
+            // device's backend when layers are offloaded, otherwise the CPU.
+            // Reported even when the load below fails — it decides the
+            // managed retry and names the attempted backend in the report.
+            let attempted = match (&selected, gpu_layers) {
+                (Some(device), layers) if layers > 0 => device.backend.to_lowercase(),
+                _ => "cpu".to_string(),
+            };
 
-        let model = Model::load(&self.runtime.api, &model_path, gpu_layers)
-            .with_context(|| format!("unable to load model at {:?}", model_path))?;
-        eprintln!(
-            "   • Model layers: {} total, {} offloaded",
-            model.n_layer(),
-            gpu_layers
-        );
+            let result = (|| {
+                // Requested-vs-actual backend comparison, computed for every
+                // attempt; on the requested backend an upstream degradation
+                // (no eligible device → CPU) is only logged, while a creation
+                // FAILURE below drives the managed retry.
+                let report = backend::report_actual_backend(
+                    attempt_backend,
+                    selected.as_ref().map(|device| device.backend.as_str()),
+                    gpu_layers,
+                );
+                if report.mismatch {
+                    eprintln!(
+                        "⚠️ WARN: requested compute backend '{}' but the model will run on '{}'",
+                        attempt_backend.as_str(),
+                        report.actual
+                    );
+                } else {
+                    eprintln!(
+                        "   • Compute backend: requested {}, actual {}",
+                        attempt_backend.as_str(),
+                        report.actual
+                    );
+                }
+
+                let model = Model::load(&runtime.api, path, gpu_layers)
+                    .with_context(|| format!("unable to load model at {:?}", path))?;
+                eprintln!(
+                    "   • Model layers: {} total, {} offloaded",
+                    model.n_layer(),
+                    gpu_layers
+                );
+
+                // Validate context creation on this backend right away (the
+                // ticket's "model/context creation"): per-request contexts are
+                // built in generate(), so this throwaway one exists only to
+                // surface a broken backend at load time, where the managed
+                // retry can still heal it.
+                let ctx = Context::new(
+                    &runtime.api,
+                    &model,
+                    context_params(&runtime.api, context_size, default_threads()),
+                )
+                .context("unable to create the llama_context")?;
+                drop(ctx);
+
+                Ok(LoadAttempt { value: model, report })
+            })();
+
+            PlannedAttempt { attempted, result }
+        };
+
+        let FallbackLoad {
+            value: model,
+            requested,
+            actual,
+            fell_back,
+        } = load_with_fallback(backend, attempt)?;
 
         self.model = Some(model);
         self.model_path = Some(model_path);
         self.context_size = context_size;
         self.backend = backend;
+        self.loaded_report = Some(backend::LoadedBackendReport {
+            requested,
+            actual,
+            fell_back,
+        });
         self.update_activity();
 
         eprintln!("✅ Model loaded successfully");
-        Ok(())
+        Ok(self
+            .loaded_report
+            .clone()
+            .expect("the report was just stored"))
     }
 
     pub fn generate(
@@ -183,23 +356,12 @@ impl ModelState {
         let model = self.model.as_ref().context("Model not loaded")?;
         let api = Arc::clone(&self.runtime.api);
 
-        // Calculate thread count (conservative default: max(1, (Cores / 2) + 2))
-        // This ensures the UI thread is never starved
-        let threads: i32 = std::thread::available_parallelism()
-            .map(|n| {
-                let cores = n.get() as i32;
-                ((cores / 2) + 2).max(1)
-            })
-            .unwrap_or(2);
-
-        let mut ctx_params = unsafe { (api.context_default_params)() };
-        ctx_params.n_ctx = self.context_size;
-        ctx_params.n_batch = self.context_size;
-        ctx_params.n_threads = threads;
-        ctx_params.n_threads_batch = threads;
-
-        let ctx =
-            Context::new(&api, model, ctx_params).context("unable to create the llama_context")?;
+        let ctx = Context::new(
+            &api,
+            model,
+            context_params(&api, self.context_size, default_threads()),
+        )
+        .context("unable to create the llama_context")?;
 
         let vocab = model.vocab();
         let tokens_list = tokenize(&api, vocab, &prompt).context("failed to tokenize prompt")?;
@@ -641,7 +803,234 @@ mod tests {
     //   LLAMA_HELPER_SMOKE_MODEL=/path/model.gguf \
     //     cargo test -p llama-helper -- --ignored --nocapture
     use super::*;
-    use crate::backend::BackendRequest;
+    use crate::backend::{BackendReport, BackendRequest};
+
+    // ------------------------------------------------------------------
+    // load_with_fallback: the managed Vulkan→CPU retry orchestration.
+    // The attempt closure is injected, so the outcome cases are
+    // unit-testable without a native runtime (the audio.cpp
+    // create_session_with_fallback pattern).
+    // ------------------------------------------------------------------
+
+    /// One scripted step: the backend the attempt is expected to be called
+    /// with, the token that attempt targets (a GPU backend, or "cpu" when
+    /// nothing is offloaded), and its result — the loaded value plus the
+    /// backend it actually runs on.
+    struct ScriptedStep {
+        expect_backend: &'static str,
+        attempted: &'static str,
+        result: Result<(&'static str, &'static str)>,
+    }
+
+    /// An attempt factory that replays scripted steps and records the
+    /// backends it was called with, in order.
+    struct ScriptedAttempts {
+        calls: Vec<BackendRequest>,
+        script: Vec<ScriptedStep>,
+    }
+
+    impl ScriptedAttempts {
+        fn new(script: Vec<ScriptedStep>) -> Self {
+            Self {
+                calls: Vec::new(),
+                script,
+            }
+        }
+
+        fn attempt(&mut self, backend: BackendRequest) -> PlannedAttempt<&'static str> {
+            self.calls.push(backend);
+            let step = self.script.remove(0);
+            assert_eq!(
+                step.expect_backend,
+                backend.as_str(),
+                "attempt #{} was scripted for a different backend",
+                self.calls.len()
+            );
+            let result = step.result.map(|(value, actual)| LoadAttempt {
+                value,
+                report: BackendReport {
+                    actual: actual.to_string(),
+                    mismatch: false,
+                },
+            });
+            PlannedAttempt {
+                attempted: step.attempted.to_string(),
+                result,
+            }
+        }
+    }
+
+    #[test]
+    fn fallback_success_on_the_first_attempt_does_not_retry() {
+        let mut factory = ScriptedAttempts::new(vec![ScriptedStep {
+            expect_backend: "vulkan",
+            attempted: "vulkan",
+            result: Ok(("model", "vulkan")),
+        }]);
+
+        let loaded = load_with_fallback(BackendRequest::Vulkan, |backend| {
+            factory.attempt(backend)
+        })
+        .expect("the first attempt succeeds");
+
+        assert_eq!(factory.calls, vec![BackendRequest::Vulkan]);
+        assert_eq!(loaded.value, "model");
+        assert_eq!(loaded.requested, "vulkan");
+        assert_eq!(loaded.actual, "vulkan");
+        assert!(!loaded.fell_back);
+    }
+
+    #[test]
+    fn a_degraded_first_attempt_keeps_the_request_token_as_requested() {
+        // Upstream degradation: vulkan was requested, no eligible device
+        // registered, the load succeeds on the CPU without any retry. The
+        // report keeps requested="vulkan" so the app sees requested≠actual
+        // and owes the warning event — no fallback flag needed.
+        let mut factory = ScriptedAttempts::new(vec![ScriptedStep {
+            expect_backend: "vulkan",
+            attempted: "cpu",
+            result: Ok(("model", "cpu")),
+        }]);
+
+        let loaded = load_with_fallback(BackendRequest::Vulkan, |backend| {
+            factory.attempt(backend)
+        })
+        .expect("the degraded load succeeds");
+
+        assert_eq!(factory.calls, vec![BackendRequest::Vulkan]);
+        assert_eq!(loaded.requested, "vulkan");
+        assert_eq!(loaded.actual, "cpu");
+        assert!(!loaded.fell_back);
+    }
+
+    #[test]
+    fn fallback_retries_once_on_cpu_and_reports_the_fallback() {
+        let mut factory = ScriptedAttempts::new(vec![
+            ScriptedStep {
+                expect_backend: "vulkan",
+                attempted: "vulkan",
+                result: Err(anyhow::anyhow!("vulkan device lost")),
+            },
+            ScriptedStep {
+                expect_backend: "cpu",
+                attempted: "cpu",
+                result: Ok(("model", "cpu")),
+            },
+        ]);
+
+        let loaded = load_with_fallback(BackendRequest::Vulkan, |backend| {
+            factory.attempt(backend)
+        })
+        .expect("the cpu retry succeeds");
+
+        assert_eq!(
+            factory.calls,
+            vec![BackendRequest::Vulkan, BackendRequest::Cpu]
+        );
+        assert_eq!(loaded.value, "model");
+        assert_eq!(loaded.requested, "vulkan");
+        assert_eq!(loaded.actual, "cpu");
+        assert!(loaded.fell_back);
+    }
+
+    #[test]
+    fn fallback_returns_the_retry_error_when_both_attempts_fail() {
+        let mut factory = ScriptedAttempts::new(vec![
+            ScriptedStep {
+                expect_backend: "vulkan",
+                attempted: "vulkan",
+                result: Err(anyhow::anyhow!("vulkan device lost")),
+            },
+            ScriptedStep {
+                expect_backend: "cpu",
+                attempted: "cpu",
+                result: Err(anyhow::anyhow!("cpu load failed too")),
+            },
+        ]);
+
+        let error = load_with_fallback(BackendRequest::Vulkan, |backend| {
+            factory.attempt(backend)
+        })
+        .expect_err("both attempts fail");
+
+        assert_eq!(
+            factory.calls,
+            vec![BackendRequest::Vulkan, BackendRequest::Cpu],
+            "exactly one retry, on cpu"
+        );
+        assert!(
+            error.to_string().contains("cpu load failed too"),
+            "the retry's error is returned (both errors are in the log): {error}"
+        );
+    }
+
+    #[test]
+    fn fallback_does_not_retry_a_cpu_request() {
+        let mut factory = ScriptedAttempts::new(vec![ScriptedStep {
+            expect_backend: "cpu",
+            attempted: "cpu",
+            result: Err(anyhow::anyhow!("cpu load failed")),
+        }]);
+
+        let error = load_with_fallback(BackendRequest::Cpu, |backend| factory.attempt(backend))
+            .expect_err("the cpu attempt fails");
+
+        assert_eq!(factory.calls, vec![BackendRequest::Cpu]);
+        assert!(error.to_string().contains("cpu load failed"));
+    }
+
+    #[test]
+    fn fallback_does_not_retry_when_the_failed_attempt_already_targeted_cpu() {
+        // An explicit vulkan request on a machine with no eligible device
+        // plans a CPU load; when THAT fails, a "retry on cpu" would repeat
+        // the identical load — the retry applies to failed non-CPU attempts
+        // only (the ticket's «ошибка создания на не-CPU бэкенде»).
+        let mut factory = ScriptedAttempts::new(vec![ScriptedStep {
+            expect_backend: "vulkan",
+            attempted: "cpu",
+            result: Err(anyhow::anyhow!("corrupt model file")),
+        }]);
+
+        let error = load_with_fallback(BackendRequest::Vulkan, |backend| {
+            factory.attempt(backend)
+        })
+        .expect_err("the cpu-planned attempt fails");
+
+        assert_eq!(factory.calls, vec![BackendRequest::Vulkan]);
+        assert!(error.to_string().contains("corrupt model file"));
+    }
+
+    #[test]
+    fn fallback_in_auto_mode_retries_and_reports_the_attempted_backend() {
+        // Auto's first attempt picks the best registered device; when that
+        // attempt itself fails (a broken driver that still registers), the
+        // managed retry on strict CPU is what keeps story 3 («конспект всё
+        // равно получен») true. The report names the ATTEMPTED backend —
+        // the diarization discipline — so the warning toast says "vulkan is
+        // unavailable", never "auto is unavailable".
+        let mut factory = ScriptedAttempts::new(vec![
+            ScriptedStep {
+                expect_backend: "auto",
+                attempted: "vulkan",
+                result: Err(anyhow::anyhow!("gpu init crashed")),
+            },
+            ScriptedStep {
+                expect_backend: "cpu",
+                attempted: "cpu",
+                result: Ok(("model", "cpu")),
+            },
+        ]);
+
+        let loaded = load_with_fallback(BackendRequest::Auto, |backend| {
+            factory.attempt(backend)
+        })
+        .expect("the cpu retry succeeds");
+
+        assert_eq!(factory.calls, vec![BackendRequest::Auto, BackendRequest::Cpu]);
+        assert!(loaded.fell_back);
+        assert_eq!(loaded.requested, "vulkan");
+        assert_eq!(loaded.actual, "cpu");
+    }
 
     #[test]
     fn load_needed_when_nothing_is_loaded() {

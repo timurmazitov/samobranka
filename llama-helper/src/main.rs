@@ -1,9 +1,10 @@
 //! llama-helper: the BuiltInAI summary sidecar.
 //!
 //! Stdio JSON protocol (stdout = responses only, stderr = diagnostics):
-//! requests `{"type":"generate", ...}` / `{"type":"ping"}` /
-//! `{"type":"shutdown"}`, responses `{"type":"response", ...}` /
-//! `{"type":"pong","protocol":N}` / `{"type":"goodbye"}` /
+//! requests `{"type":"generate", ...}` / `{"type":"prepare", ...}` /
+//! `{"type":"ping"}` / `{"type":"shutdown"}`, responses
+//! `{"type":"response", ...}` / `{"type":"pong","protocol":N}` /
+//! `{"type":"prepared", ...}` / `{"type":"goodbye"}` /
 //! `{"type":"error", ...}`. Inference runs on the pinned llama.cpp runtime
 //! (v1.1.0 / b12774) dlopen'd from the runtime directory — see
 //! `ffi.rs`/`runtime.rs`. The generate request's optional `backend` field
@@ -33,10 +34,13 @@ use sampling::SamplingConfig;
 /// The sidecar protocol version, reported in every `pong`. Version 1 is the
 /// pre-versioned protocol (no field — the app treats a missing field as
 /// "outdated binary"); version 2 adds the optional `backend` field to the
-/// generate request and this `protocol` field to pong. Both directions stay
-/// compatible: old clients ignore unknown response fields, old sidecars
-/// ignore unknown request fields.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// generate request and this `protocol` field to pong; version 3 adds the
+/// `prepare` request and its `prepared` response (the eager model load that
+/// reports the requested-vs-actual backend before generation). Both
+/// directions stay compatible: old clients ignore unknown response fields,
+/// old sidecars ignore unknown request fields and answer an unknown request
+/// type with an `error` response, which the app tolerates.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -59,6 +63,17 @@ enum Request {
         /// unknown values mean auto (see `backend::BackendRequest::parse`).
         backend: Option<String>,
     },
+    /// Eager model load (protocol v3): loads exactly like a generate request
+    /// would — including the managed Vulkan→CPU retry — but generates
+    /// nothing, so the app learns the requested-vs-actual backend before
+    /// generation starts and can emit `summary-backend-warning`. A following
+    /// generate reuses the loaded model.
+    Prepare {
+        model_path: String,
+        context_size: Option<u32>,
+        /// Same tolerance as the generate request's `backend`.
+        backend: Option<String>,
+    },
     Ping,
     Shutdown,
 }
@@ -68,6 +83,13 @@ enum Request {
 enum Response {
     Response { text: String, error: Option<String> },
     Pong { protocol: u32 },
+    /// The answer to `prepare`: the backend tokens the load requested and
+    /// actually runs on, plus whether the managed CPU retry was needed.
+    Prepared {
+        requested: String,
+        actual: String,
+        fallback: bool,
+    },
     Goodbye,
     Error { message: String },
 }
@@ -177,6 +199,30 @@ fn main() -> Result<()> {
                                 send_response(&Response::Response {
                                     text: String::new(),
                                     error: Some(format!("Generation failed: {}", e)),
+                                })?;
+                            }
+                        }
+                    }
+                    Ok(Request::Prepare {
+                        model_path,
+                        context_size,
+                        backend,
+                    }) => {
+                        let context_size = context_size.unwrap_or(2048);
+                        let backend = backend::BackendRequest::parse(backend.as_deref());
+
+                        let path = PathBuf::from(model_path);
+                        match state.load_model_if_needed(path, context_size, backend) {
+                            Ok(report) => {
+                                send_response(&Response::Prepared {
+                                    requested: report.requested,
+                                    actual: report.actual,
+                                    fallback: report.fell_back,
+                                })?;
+                            }
+                            Err(e) => {
+                                send_response(&Response::Error {
+                                    message: format!("Failed to load model: {}", e),
                                 })?;
                             }
                         }
@@ -339,6 +385,61 @@ mod tests {
             protocol: PROTOCOL_VERSION,
         })
         .unwrap();
-        assert_eq!(json, r#"{"type":"pong","protocol":2}"#);
+        assert_eq!(json, r#"{"type":"pong","protocol":3}"#);
+    }
+
+    #[test]
+    fn prepare_request_deserializes_the_model_load_fields() {
+        // Ticket 07: the app prepares the model eagerly (once per summary
+        // job) so a backend fallback is known before generation starts.
+        let json = r#"{"type":"prepare","model_path":"/models/a.gguf","context_size":4096,"backend":"vulkan"}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        let Request::Prepare {
+            model_path,
+            context_size,
+            backend,
+        } = request
+        else {
+            panic!("expected prepare request");
+        };
+        assert_eq!(model_path, "/models/a.gguf");
+        assert_eq!(context_size, Some(4096));
+        assert_eq!(
+            crate::backend::BackendRequest::parse(backend.as_deref()),
+            crate::backend::BackendRequest::Vulkan
+        );
+    }
+
+    #[test]
+    fn prepare_request_tolerates_missing_backend_and_unknown_fields() {
+        let json = r#"{"type":"prepare","model_path":"/models/a.gguf","future_field":42}"#;
+        let request: Request = serde_json::from_str(json).unwrap();
+        let Request::Prepare {
+            context_size,
+            backend,
+            ..
+        } = request
+        else {
+            panic!("expected prepare request");
+        };
+        assert_eq!(context_size, None);
+        assert_eq!(
+            crate::backend::BackendRequest::parse(backend.as_deref()),
+            crate::backend::BackendRequest::Auto
+        );
+    }
+
+    #[test]
+    fn prepared_response_carries_the_backend_report() {
+        let json = serde_json::to_string(&Response::Prepared {
+            requested: "vulkan".to_string(),
+            actual: "cpu".to_string(),
+            fallback: true,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"prepared","requested":"vulkan","actual":"cpu","fallback":true}"#
+        );
     }
 }

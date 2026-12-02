@@ -61,6 +61,25 @@ pub struct BackendReport {
     pub mismatch: bool,
 }
 
+/// The backend outcome of the sidecar's current model load — what the
+/// protocol's `prepare` response reports to the app (ticket 07). `actual` is
+/// the normalized token the model runs on and `fell_back` whether the
+/// managed CPU retry (not the upstream silent degradation) produced the
+/// load. `requested` follows the diarization warning's discipline: when the
+/// first attempt succeeded it is the request token the app asked for (so an
+/// explicit request that degraded to CPU reads as requested≠actual), and
+/// when the managed retry produced the load it is the ATTEMPTED GPU backend
+/// — in `auto` mode that is the autodetected token that failed (`vulkan`),
+/// so the warning toast names a backend, never the `auto` mode. The app
+/// turns a requested≠actual pair or a fallback into the
+/// `summary-backend-warning` event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedBackendReport {
+    pub requested: String,
+    pub actual: String,
+    pub fell_back: bool,
+}
+
 /// Compares the requested backend with the load's outcome. Pure, so the
 /// comparison discipline is unit-testable without a native runtime.
 pub fn report_actual_backend(
