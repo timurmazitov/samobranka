@@ -20,7 +20,8 @@ pnpm run tauri:build
 
 Перед этим — шаги 1–5 (VS Build Tools, Rust, Node/pnpm, sidecars, стейджинг
 нативных библиотек: transcribe.cpp — шаг 5a (единственный движок
-транскрибации), audio.cpp — шаг 5 (диаризация)).
+транскрибации), audio.cpp — шаг 5 (диаризация), llama.cpp — шаг 5b
+(саммаризация)).
 
 **Подпись не нужна для локальной сборки.** Скрипт `sign-windows.ps1` при
 отсутствии `DIGICERT_KEYPAIR_ALIAS` просто пишет `Skipping signing` и завершается
@@ -199,6 +200,93 @@ $env:TRANSCRIBECPP_LIBRARY_PATH = "<repo>\frontend\src-tauri\transcribecpp-runti
 
 ---
 
+## 5b. Нативная библиотека для саммаризации (llama.cpp)
+
+Рантайм llama.cpp (пин v1.1.0 → nightly b12774) нужен **локальным саммари**
+(провайдер «Встроенный ИИ»): sidecar `llama-helper` загружает `llama.dll` и
+модули ggml через dlopen из каталога рядом с собой. Кроссплатформенный скрипт
+стейджинга сам скачивает lane `win-vulkan-x64` и хеш-проверяет архив
+(SHA-256 запинен в `frontend/scripts/stage-llama-native.mjs`):
+
+```powershell
+cd <repo>\frontend
+pnpm run stage:llama
+```
+
+Проверка — в каталоге должны появиться:
+
+```powershell
+Get-ChildItem frontend\src-tauri\llama-runtime
+# llama.dll, ggml.dll, ggml-base.dll
+# ggml-vulkan.dll (GPU-модуль)
+# ggml-cpu-*.dll (per-ISA CPU-модули: x64, haswell, skylakex, zen4, ...)
+# libomp.dll (LLVM OpenMP — идёт в архиве, внешний OpenMP не нужен)
+# llama-completion.exe и прочие CLI (сознательно сохраняются)
+# LICENSE-LLVM-OpenMP
+```
+
+Повторный запуск пропускается по штамп-файлу; проверка целостности —
+`pnpm run stage:llama --verify`. `tauri.windows.conf.json` маппит
+`llama-runtime` в корень установки, поэтому установленное приложение находит
+все модули плоско рядом с `llama-helper.exe` (поиск —
+`llama-helper/src/runtime.rs`). Архив upstream плоский (без корневого
+каталога), поэтому распаковка идёт без strip.
+
+> **Внимание (известная проблема упаковки):** плоские `ggml*.dll` этого
+> рантайма пересекаются по именам с `ggml*.dll` рантайма transcribe.cpp
+> (шаг 5a) в корне установки — см. тикет
+> `.scratch/summary-llamacpp-vulkan/issues/11-windows-ggml-dll-collision.md`.
+> До её закрытия установленная связка «транскрибация + саммари» на одной
+> машине не гарантирована; dev-раскладка (разные каталоги) не затронута.
+
+**MIT-лицензия.** Win-архив upstream содержит только `LICENSE-LLVM-OpenMP`
+(для идущей в комплекте `libomp.dll`), а MIT `LICENSE` llama.cpp — нет.
+Windows-lane'ы CI докладывают её отдельным шагом: скачивание из запиненного
+тега `v1.1.0` с проверкой SHA-256 в `llama-runtime\LICENSE` до bundling'а.
+Для локальной сборки установщика повторите вручную:
+
+```powershell
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.1.0/LICENSE" `
+  -OutFile "frontend\src-tauri\llama-runtime\LICENSE"
+# сверить: (Get-FileHash frontend\src-tauri\llama-runtime\LICENSE -Algorithm SHA256).Hash
+#   = 94F29BBED6A22C35B992C5C6EBF0E7C92F13B836B90F36F461C9CF2F0F1D010D
+```
+
+**Системные зависимости (в архиве их нет).** По таблицам импорта DLL
+архива b12774 (проверено objdump):
+
+- **Vulkan-загрузчик `vulkan-1.dll`** — импортируется только
+  `ggml-vulkan.dll`; ставится с драйверами GPU и никогда не бандлится. Без
+  него GPU-модуль не загружается, и саммаризация штатно уходит на CPU
+  (с toast-предупреждением, если в «Режиме вычислений» явно выбран Vulkan).
+- **Visual C++ 2015-2022 Redistributable (x64)** — модули импортируют
+  `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`; сам архив их не
+  несёт. В **установленном** приложении эти DLL уже лежат рядом с `.exe`
+  (их бандлит стейджинг audio.cpp — шаг 5, включая `vcruntime140_1.dll`),
+  так что установщик на чистой машине работает без отдельного redist'а;
+  для **dev-раскладки** (sidecar из `target\debug`, рантайм из
+  `frontend\src-tauri\llama-runtime`) redist нужен на машине разработчика
+  (с Build Tools он уже установлен).
+- UCRT (`api-ms-win-crt-*`) встроен в Windows 10+.
+
+Для **dev-сборки** (`pnpm run tauri:dev`) рантайм подхватывается из
+`frontend\src-tauri\llama-runtime` автоматически (debug-fallback
+`runtime.rs`), либо укажите каталог явно:
+
+```powershell
+$env:LLAMA_RUNTIME_PATH = "<repo>\frontend\src-tauri\llama-runtime"
+```
+
+Диагностика — stderr sidecar'а (регистрация устройств ggml, число
+offload-слоёв, WARN про фолбэк): в dev попадает в терминал; в установленном
+приложении запустите его с перенаправлением stderr:
+
+```powershell
+cmd /c ""%LOCALAPPDATA%\Programs\Samobranka\Samobranka.exe" 2> "%TEMP%\samobranka-stderr.log""
+```
+
+---
+
 ## 6. Запуск в режиме разработки
 
 Из **Developer PowerShell for VS 2022**:
@@ -285,7 +373,10 @@ cd frontend
 Установка должна лежать в `%LOCALAPPDATA%\<app>\` с `audiocpp.dll`,
 `msvcp140*.dll`, `vcruntime140*.dll`, `vcomp140.dll` рядом с `.exe`, а также с
 `transcribe.dll`, модулями `ggml*.dll`, `contract.json` и `licenses\` из
-`transcribecpp-runtime` (шаг 5a).
+`transcribecpp-runtime` (шаг 5a) и с рантаймом llama.cpp из `llama-runtime`
+(шаг 5b): `llama.dll`, `ggml.dll`, `ggml-base.dll`, `ggml-vulkan.dll`,
+per-ISA `ggml-cpu-*.dll`, `libomp.dll`, `LICENSE-LLVM-OpenMP` и `LICENSE`
+(MIT — докладывается CI-шагом; при локальной сборке — вручную, шаг 5b).
 
 > **Оговорка про «чистую» машину:** audio.cpp работает без VC++ Redistributable
 > (рантайм забандлен), а transcribe.cpp — **нет**: ему нужны системные
@@ -310,6 +401,7 @@ cd frontend
 | Приложение падает на чистой машине | не забандлен MSVC-рантайм — проверить содержимое `audiocpp-runtime` в установке |
 | Долгая первая сборка | нормально: компилируются llama.cpp (sidecar) и весь Rust-граф |
 | Транскрибация на CPU вместо GPU | нет рабочего Vulkan-драйвера (нужен системный `vulkan-1.dll` с драйверами GPU) — штатный фолбэк; проверьте режим «Режим вычислений» и перезапустите приложение после его смены |
+| Toast «Конспект создаётся на CPU» при саммари | нет рабочего Vulkan-драйвера (нужен системный `vulkan-1.dll`) — штатный фолбэк саммаризации на CPU; новый режим применяется со следующей генерации без перезапуска; toast показывается не чаще одного раза за сессию приложения (шаг 5b) |
 
 ---
 
@@ -323,6 +415,9 @@ cd frontend
   запрещает AVX-512 — переносимость sidecar llama-helper);
 - проверяет переносимость через `.github/verify-portable-ggml.cjs`;
 - стейджерит рантаймы audio.cpp (шаг 5) и transcribe.cpp (шаг 5a) с проверкой SHA256;
+- стейджерит рантайм llama.cpp (`pnpm run stage:llama` + `--verify`, шаг 5b)
+  и докладывает MIT `LICENSE` llama.cpp из запиненного тега `v1.1.0` с
+  проверкой SHA-256;
 - подписывает код через DigiCert KeyLocker (Authenticode).
 
 Vulkan SDK в этом workflow не ставится: единственный движок транскрибации
