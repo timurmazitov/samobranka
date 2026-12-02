@@ -32,8 +32,9 @@
  *     the documented smoke check for the staged runtime.
  *   - License: a single flat LICENSE file at the archive root (there is no
  *     licenses/ directory). Exception: the win .zip ships no MIT LICENSE at
- *     all, only LICENSE-LLVM-OpenMP — Windows packaging must source the
- *     llama.cpp MIT license text separately.
+ *     all, only LICENSE-LLVM-OpenMP — this script sources the MIT text
+ *     itself for the win lane (MIT_LICENSE_URL below, hash-pinned), so the
+ *     staged directory is complete for the bundler on every lane.
  *
  * Linux host dependencies (ticket 01): libgomp1 is required; libvulkan1 +
  * GPU ICD only for the Vulkan path (without it the runtime silently falls
@@ -70,6 +71,14 @@ export const LANE_SHA256 = {
 };
 
 const RELEASE_BASE_URL = 'https://github.com/ggml-org/llama.cpp/releases/download';
+
+// The win-vulkan zip ships LICENSE-LLVM-OpenMP but not the MIT LICENSE
+// (upstream packaging quirk), so the win lane sources the MIT text from the
+// pinned v1.1.0 tag, hash-pinned like the runtime archives. One pin, used by
+// this script on every Windows staging — CI no longer duplicates it.
+export const MIT_LICENSE_URL = 'https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.1.0/LICENSE';
+export const MIT_LICENSE_SHA256 =
+  '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d';
 
 const STAMP_FILE = '.staged';
 
@@ -149,6 +158,9 @@ const REQUIRED_FILES = {
     'llama-completion',
     'LICENSE',
   ],
+  // Includes LICENSE: upstream ships none for this lane, so the staging path
+  // sources it via installMitLicense() — completeness (isStagedComplete/
+  // verify) treats it as mandatory either way.
   'win-vulkan-x64': [
     'llama.dll',
     'ggml.dll',
@@ -157,6 +169,7 @@ const REQUIRED_FILES = {
     'ggml-cpu-x64.dll',
     'llama-completion.exe',
     'LICENSE-LLVM-OpenMP',
+    'LICENSE',
   ],
   'macos-arm64': [
     'libllama.dylib',
@@ -271,6 +284,52 @@ function getWithRedirects(url, redirectsLeft = 10) {
   });
 }
 
+async function downloadToFile(url, destFile) {
+  const res = await getWithRedirects(url);
+  await new Promise((resolve, reject) => {
+    const out = createWriteStream(destFile);
+    res.on('error', (err) => {
+      out.destroy();
+      reject(err);
+    });
+    out.on('error', reject);
+    out.on('close', resolve);
+    res.pipe(out);
+  });
+}
+
+/** The win lane has no MIT LICENSE in the archive and needs the fetched one. */
+export function mitLicenseNeededFor(lane) {
+  return lane.startsWith('win-');
+}
+
+/**
+ * Install a downloaded MIT LICENSE into the staging directory: hash-checked
+ * against the pin, fail-closed like verifyHashOrThrow — on mismatch the
+ * partial download is deleted and the error carries both digests. The
+ * staging directory stays unstamped, so the next run re-stages from scratch.
+ */
+export async function installMitLicense(licenseFile, dir, expectedSha = MIT_LICENSE_SHA256) {
+  const actual = await sha256File(licenseFile);
+  if (!shaMatches(actual, expectedSha)) {
+    fs.rmSync(licenseFile, { force: true });
+    throw new Error(
+      `SHA-256 mismatch for the llama.cpp MIT LICENSE:\n` +
+        `  expected: ${expectedSha}\n` +
+        `  actual:   ${actual}\n` +
+        `Partial download deleted.`
+    );
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(licenseFile, path.join(dir, 'LICENSE'));
+  return actual;
+}
+
+/** Sync SHA-256 (hex) of a file — for the --verify path. */
+export function sha256FileSync(filePath) {
+  return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
 async function downloadArchive(url, expectedSha, destFile) {
   const res = await getWithRedirects(url);
   const hash = createHash('sha256');
@@ -305,7 +364,14 @@ function extractArchive(archiveFile, dir, lane) {
   fs.mkdirSync(dir, { recursive: true });
   runTar(tarArgsFor(archiveFile, dir));
 
-  const missing = requiredFilesFor(lane).filter((rel) => !fs.existsSync(path.join(dir, rel)));
+  // What the ARCHIVE must provide: for the win lane the MIT LICENSE is not
+  // in the zip — the script sources it afterwards (installMitLicense), so it
+  // is excluded from this pre-install check; isStagedComplete/verify still
+  // require it, and the stamp is written only after the license lands.
+  const archiveProvided = requiredFilesFor(lane).filter(
+    (rel) => !(mitLicenseNeededFor(lane) && rel === 'LICENSE')
+  );
+  const missing = archiveProvided.filter((rel) => !fs.existsSync(path.join(dir, rel)));
   if (missing.length > 0) {
     fs.rmSync(dir, { recursive: true, force: true });
     throw new Error(
@@ -347,6 +413,13 @@ export async function stage() {
     const actual = await downloadArchive(url, expectedSha, archiveFile);
     console.log(`SHA-256 verified: ${actual}`);
     extractArchive(archiveFile, dir, lane);
+    if (mitLicenseNeededFor(lane)) {
+      const licenseFile = path.join(tmpRoot, 'llama.cpp-LICENSE');
+      console.log(`Downloading ${MIT_LICENSE_URL}`);
+      await downloadToFile(MIT_LICENSE_URL, licenseFile);
+      const licenseSha = await installMitLicense(licenseFile, dir);
+      console.log(`MIT LICENSE staged (SHA-256 verified: ${licenseSha})`);
+    }
     writeStamp(dir, lane, actual);
     console.log(`Staged to ${dir}`);
   } finally {
@@ -371,6 +444,15 @@ export function verify() {
       `Staging stamp in ${dir} does not match the ${LLAMA_CPP_VERSION} (${LLAMA_CPP_TAG}) pin for ${lane}.`
     );
     process.exit(1);
+  }
+  if (mitLicenseNeededFor(lane)) {
+    const actual = sha256FileSync(path.join(dir, 'LICENSE'));
+    if (!shaMatches(actual, MIT_LICENSE_SHA256)) {
+      console.error(
+        `Staged MIT LICENSE hash mismatch:\n  expected: ${MIT_LICENSE_SHA256}\n  actual:   ${actual}`
+      );
+      process.exit(1);
+    }
   }
   console.log(`llama.cpp runtime OK (${lane}) at ${dir}`);
 }

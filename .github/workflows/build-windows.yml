@@ -126,22 +126,6 @@ jobs:
         shell: pwsh
         run: pnpm run stage:llama --verify
 
-      - name: Source the llama.cpp MIT license
-        # The win-vulkan zip ships LICENSE-LLVM-OpenMP but not the MIT
-        # LICENSE (upstream packaging quirk, see scripts/stage-llama-native.mjs),
-        # so Windows packaging sources the MIT text from the pinned v1.1.0 tag,
-        # hash-pinned like the runtime archives.
-        shell: pwsh
-        run: |
-          $licensePath = "frontend/src-tauri/llama-runtime/LICENSE"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.1.0/LICENSE" -OutFile $licensePath
-          $hash = (Get-FileHash $licensePath -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d") {
-            Write-Error "llama.cpp MIT LICENSE SHA-256 mismatch: $hash"
-            exit 1
-          }
-          Write-Host "llama.cpp MIT LICENSE staged at $licensePath"
-
       - name: Build llama-helper sidecar
         shell: pwsh
         run: |

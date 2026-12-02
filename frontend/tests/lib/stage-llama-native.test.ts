@@ -26,6 +26,11 @@ const {
   stagingDir,
   isStagedComplete,
   writeStamp,
+  MIT_LICENSE_URL,
+  MIT_LICENSE_SHA256,
+  mitLicenseNeededFor,
+  installMitLicense,
+  sha256FileSync,
 } = await import('../../scripts/stage-llama-native.mjs');
 
 async function withTmpDir(fn: (dir: string) => void | Promise<void>) {
@@ -157,7 +162,7 @@ describe('requiredFilesFor', () => {
     ]);
   });
 
-  test('win-vulkan-x64 uses .dll/.exe names and has no MIT LICENSE upstream', () => {
+  test('win-vulkan-x64 uses .dll/.exe names and requires the sourced MIT LICENSE', () => {
     expect(requiredFilesFor('win-vulkan-x64')).toEqual([
       'llama.dll',
       'ggml.dll',
@@ -166,6 +171,7 @@ describe('requiredFilesFor', () => {
       'ggml-cpu-x64.dll',
       'llama-completion.exe',
       'LICENSE-LLVM-OpenMP',
+      'LICENSE',
     ]);
   });
 
@@ -285,6 +291,60 @@ describe('stamp skip logic', () => {
       stageFakeRuntime(dir);
       writeStamp(dir, 'macos-arm64', LANE_SHA256['macos-arm64']);
       expect(isStagedComplete(dir, LANE)).toBe(false);
+    });
+  });
+});
+
+describe('MIT license sourcing (win lane)', () => {
+  // The win zip ships no MIT LICENSE; the script itself downloads and
+  // hash-verifies it, so the pin lives only here (no CI duplication).
+  test('the MIT LICENSE pin is a 64-hex digest pinned to v1.1.0', () => {
+    expect(MIT_LICENSE_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(MIT_LICENSE_URL).toBe(
+      'https://raw.githubusercontent.com/ggml-org/llama.cpp/v1.1.0/LICENSE'
+    );
+  });
+
+  test('only the win lane needs the sourced license', () => {
+    expect(mitLicenseNeededFor('win-vulkan-x64')).toBe(true);
+    expect(mitLicenseNeededFor('ubuntu-vulkan-x64')).toBe(false);
+    expect(mitLicenseNeededFor('ubuntu-vulkan-arm64')).toBe(false);
+    expect(mitLicenseNeededFor('macos-arm64')).toBe(false);
+  });
+
+  test('installMitLicense copies a matching license into the staging dir', async () => {
+    await withTmpDir(async (dir) => {
+      const licenseFile = path.join(dir, 'downloaded-LICENSE');
+      fs.writeFileSync(licenseFile, 'MIT text');
+      // Inject the fixture's own digest: the copy path is what we test here;
+      // the production pin (MIT_LICENSE_SHA256) is covered by the pin test.
+      const hash = await sha256File(licenseFile);
+      const target = path.join(dir, 'staged');
+      await installMitLicense(licenseFile, target, hash);
+      const staged = path.join(target, 'LICENSE');
+      expect(fs.existsSync(staged)).toBe(true);
+      expect(fs.readFileSync(staged, 'utf8')).toBe('MIT text');
+    });
+  });
+
+  test('hash mismatch deletes the download, throws with both digests, stages nothing', async () => {
+    await withTmpDir(async (dir) => {
+      const licenseFile = path.join(dir, 'downloaded-LICENSE');
+      fs.writeFileSync(licenseFile, 'tampered');
+      const target = path.join(dir, 'staged');
+      await expect(installMitLicense(licenseFile, target)).rejects.toThrow(
+        /SHA-256 mismatch for the llama.cpp MIT LICENSE/
+      );
+      expect(fs.existsSync(licenseFile)).toBe(false);
+      expect(fs.existsSync(path.join(target, 'LICENSE'))).toBe(false);
+    });
+  });
+
+  test('sha256FileSync agrees with the streaming sha256File', async () => {
+    await withTmpDir(async (dir) => {
+      const file = path.join(dir, 'fixture.bin');
+      fs.writeFileSync(file, 'hello');
+      expect(sha256FileSync(file)).toBe(await sha256File(file));
     });
   });
 });
