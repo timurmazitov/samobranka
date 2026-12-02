@@ -42,6 +42,24 @@ pub const LLAMA_PINNED_VERSION: &str = "1.1.0";
 /// `load_backend` and observed by the post-load device gate (module docs).
 pub const GGML_BACKEND_API_VERSION: u32 = 3;
 
+/// The explicit preload sequence as per-OS file-name sets, dependency-safe
+/// on every platform: each library precedes every library that imports it
+/// (`ggml-base` has no ggml-family imports, `ggml` imports `ggml-base`,
+/// `libllama` imports both; the per-ISA backend modules come last, via
+/// `ggml_backend_load_all_from_path`). Windows binds a same-named import to
+/// the first loaded copy process-wide and otherwise searches the
+/// application directory before the module's own — loading in this order
+/// keeps every import on the runtime directory's copies even with a foreign
+/// ggml set next to the executable (the transcribe.cpp runtime ships
+/// identical ggml*.dll names flat in the install root; ticket 11).
+pub fn preload_order() -> [&'static [&'static str]; 3] {
+    [
+        GGML_BASE_LIBRARY_NAMES,
+        GGML_LIBRARY_NAMES,
+        LLAMA_LIBRARY_NAMES,
+    ]
+}
+
 // ---------------------------------------------------------------------------
 // Scalar and opaque handle types (llama.h / ggml-backend.h)
 // ---------------------------------------------------------------------------
@@ -221,6 +239,54 @@ type FnBackendDevMemory = unsafe extern "C" fn(ggml_backend_dev_t, *mut usize, *
 // Loaded libraries
 // ---------------------------------------------------------------------------
 
+/// Loads one runtime library with the platform-appropriate loader flags.
+///
+/// On Windows this is `LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+/// | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`: the loaded module's own imports then
+/// resolve from the module's directory first, so a foreign same-named DLL in
+/// the application directory (the transcribe.cpp runtime's ggml*.dll, ticket
+/// 11) cannot satisfy them. The preload order ([`preload_order`]) covers the
+/// rest — a library enters the process only after every library it imports,
+/// and Windows reuses the first loaded same-named module for later imports.
+/// Elsewhere plain `dlopen` suffices: an already-loaded SONAME satisfies a
+/// later dependency without any directory search.
+///
+/// # Safety
+///
+/// Same contract as [`libloading::Library::new`]: loading a native library
+/// runs its initializers, and the file must be a genuine llama.cpp build
+/// with the pinned C ABI (callers ABI-gate the runtime before use).
+unsafe fn load_library(path: &Path) -> Result<libloading::Library, FfiError> {
+    #[cfg(target_os = "windows")]
+    {
+        use libloading::os::windows::{
+            Library as WindowsLibrary, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+        };
+        // SAFETY: forwarded from this function's contract; the flags only
+        // narrow where the module's imports are searched.
+        let library = unsafe {
+            WindowsLibrary::load_with_flags(
+                path,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+            )
+        }
+        .map_err(|e| FfiError::LibraryLoad {
+            path: path.to_path_buf(),
+            detail: e.to_string(),
+        })?;
+        Ok(libloading::Library::from(library))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // SAFETY: forwarded from this function's contract.
+        unsafe { libloading::Library::new(path) }.map_err(|e| FfiError::LibraryLoad {
+            path: path.to_path_buf(),
+            detail: e.to_string(),
+        })
+    }
+}
+
 /// A loaded `libllama` with every entry point the sidecar uses resolved.
 /// The pointers stay valid for the lifetime of `_library`.
 pub struct LlamaApi {
@@ -271,11 +337,8 @@ impl LlamaApi {
     /// ABI. Callers must pass the ABI gate ([`LlamaRuntime::load_from`])
     /// before any use.
     pub unsafe fn load(path: &Path) -> Result<LlamaApi, FfiError> {
-        let library =
-            unsafe { libloading::Library::new(path) }.map_err(|e| FfiError::LibraryLoad {
-                path: path.to_path_buf(),
-                detail: e.to_string(),
-            })?;
+        // SAFETY: forwarded from this function's contract.
+        let library = unsafe { load_library(path) }?;
 
         macro_rules! sym {
             ($name:literal, $ty:ty) => {
@@ -358,34 +421,33 @@ pub struct GgmlApi {
 }
 
 impl GgmlApi {
-    /// Loads `libggml` and `libggml-base` from `dir` and resolves the
+    /// Loads `libggml-base` and `libggml` from `dir` — in that order, the
+    /// dependency-safe prefix of [`preload_order`] — and resolves the
     /// registry symbols.
     ///
     /// # Safety
     ///
     /// Same contract as [`LlamaApi::load`].
-    pub unsafe fn load(dir: &Path) -> Result<GgmlApi, FfiError> {
-        let ggml_path =
-            find_library(dir, GGML_LIBRARY_NAMES).ok_or_else(|| FfiError::LibraryLoad {
-                path: dir.to_path_buf(),
-                detail: format!("no ggml library among {GGML_LIBRARY_NAMES:?}"),
-            })?;
+    pub unsafe fn load(
+        dir: &Path,
+        ggml_base_names: &[&str],
+        ggml_names: &[&str],
+    ) -> Result<GgmlApi, FfiError> {
         let ggml_base_path =
-            find_library(dir, GGML_BASE_LIBRARY_NAMES).ok_or_else(|| FfiError::LibraryLoad {
+            find_library(dir, ggml_base_names).ok_or_else(|| FfiError::LibraryLoad {
                 path: dir.to_path_buf(),
-                detail: format!("no ggml-base library among {GGML_BASE_LIBRARY_NAMES:?}"),
+                detail: format!("no ggml-base library among {ggml_base_names:?}"),
             })?;
-        let ggml =
-            unsafe { libloading::Library::new(&ggml_path) }.map_err(|e| FfiError::LibraryLoad {
-                path: ggml_path.clone(),
-                detail: e.to_string(),
+        let ggml_path =
+            find_library(dir, ggml_names).ok_or_else(|| FfiError::LibraryLoad {
+                path: dir.to_path_buf(),
+                detail: format!("no ggml library among {ggml_names:?}"),
             })?;
-        let ggml_base = unsafe { libloading::Library::new(&ggml_base_path) }.map_err(|e| {
-            FfiError::LibraryLoad {
-                path: ggml_base_path.clone(),
-                detail: e.to_string(),
-            }
-        })?;
+        // SAFETY: forwarded from this function's contract. ggml-base enters
+        // the process before ggml so that ggml's import of ggml-base binds
+        // to this copy (Windows reuses the first loaded same-named module).
+        let ggml_base = unsafe { load_library(&ggml_base_path) }?;
+        let ggml = unsafe { load_library(&ggml_path) }?;
 
         macro_rules! sym {
             ($lib:ident, $name:literal, $ty:ty) => {
@@ -460,10 +522,13 @@ impl LlamaRuntime {
     /// init + explicit module load from this directory, then the
     /// device-registration check (module docs).
     pub fn load_from(dir: &Path) -> Result<LlamaRuntime, FfiError> {
+        // The explicit loads below follow this sequence: ggml-base and ggml
+        // inside `GgmlApi::load`, then libllama.
+        let [ggml_base_names, ggml_names, llama_names] = preload_order();
         let llama_path =
-            find_library(dir, LLAMA_LIBRARY_NAMES).ok_or_else(|| FfiError::RuntimeNotFound {
+            find_library(dir, llama_names).ok_or_else(|| FfiError::RuntimeNotFound {
                 detail: format!(
-                    "no llama library among {LLAMA_LIBRARY_NAMES:?} in {}",
+                    "no llama library among {llama_names:?} in {}",
                     dir.display()
                 ),
                 searched: vec![dir.to_path_buf()],
@@ -472,7 +537,7 @@ impl LlamaRuntime {
         // SAFETY: the ABI gate below runs before the runtime is used for
         // anything beyond version reporting; the symbol set is verified
         // during load.
-        let ggml = unsafe { GgmlApi::load(dir) }?;
+        let ggml = unsafe { GgmlApi::load(dir, ggml_base_names, ggml_names) }?;
         let api = unsafe { LlamaApi::load(&llama_path) }?;
 
         // Gate 1: the version pin, before any other native call.
@@ -817,6 +882,36 @@ mod tests {
             device("CPU", GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"),
         ];
         assert!(select_gpu_device(&devices, BackendRequest::Vulkan).is_none());
+    }
+
+    #[test]
+    fn preload_order_is_dependency_safe_with_platform_file_names() {
+        // Literal file names are the source of truth (the archives' actual
+        // contents), not the name constants under test.
+        let flat: Vec<&str> = preload_order()
+            .iter()
+            .flat_map(|names| names.iter().copied())
+            .collect();
+        let position = |name: &str| {
+            flat.iter()
+                .position(|candidate| *candidate == name)
+                .unwrap_or_else(|| panic!("{name} must be in the preload order"))
+        };
+        #[cfg(target_os = "windows")]
+        {
+            assert!(position("ggml-base.dll") < position("ggml.dll"));
+            assert!(position("ggml.dll") < position("llama.dll"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert!(position("libggml-base.so.1") < position("libggml.so.1"));
+            assert!(position("libggml.so.1") < position("libllama.so.1"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(position("libggml-base.dylib") < position("libggml.dylib"));
+            assert!(position("libggml.dylib") < position("libllama.dylib"));
+        }
     }
 
     #[test]

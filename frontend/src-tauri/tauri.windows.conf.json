@@ -4,7 +4,7 @@
       "templates": "templates",
       "audiocpp-runtime": ".",
       "transcribecpp-runtime": ".",
-      "llama-runtime": "."
+      "llama-runtime": "llama-runtime"
     }
   }
 }

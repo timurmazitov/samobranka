@@ -227,17 +227,15 @@ Get-ChildItem frontend\src-tauri\llama-runtime
 
 Повторный запуск пропускается по штамп-файлу; проверка целостности —
 `pnpm run stage:llama --verify`. `tauri.windows.conf.json` маппит
-`llama-runtime` в корень установки, поэтому установленное приложение находит
-все модули плоско рядом с `llama-helper.exe` (поиск —
-`llama-helper/src/runtime.rs`). Архив upstream плоский (без корневого
-каталога), поэтому распаковка идёт без strip.
-
-> **Внимание (известная проблема упаковки):** плоские `ggml*.dll` этого
-> рантайма пересекаются по именам с `ggml*.dll` рантайма transcribe.cpp
-> (шаг 5a) в корне установки — см. тикет
-> `.scratch/summary-llamacpp-vulkan/issues/11-windows-ggml-dll-collision.md`.
-> До её закрытия установленная связка «транскрибация + саммари» на одной
-> машине не гарантирована; dev-раскладка (разные каталоги) не затронута.
+`llama-runtime` в одноимённый **подкаталог** установки
+(`"llama-runtime": "llama-runtime"`), чтобы его `ggml*.dll` не пересекались
+по именам с `ggml*.dll` рантайма transcribe.cpp (шаг 5a), которые лежат
+плоско в корне установки рядом с `.exe` (тикет 11). Sidecar ищет рантайм
+сначала в `<каталог exe>\llama-runtime`, затем плоско рядом с exe (старые
+установки и ручная dev-раскладка), затем — только в debug-сборках — в
+`frontend\src-tauri\llama-runtime` (поиск — `llama-helper/src/runtime.rs`).
+Архив upstream плоский (без корневого каталога), поэтому распаковка идёт без
+strip.
 
 **MIT-лицензия.** Win-архив upstream содержит только `LICENSE-LLVM-OpenMP`
 (для идущей в комплекте `libomp.dll`), а MIT `LICENSE` llama.cpp — нет.
@@ -373,10 +371,12 @@ cd frontend
 Установка должна лежать в `%LOCALAPPDATA%\<app>\` с `audiocpp.dll`,
 `msvcp140*.dll`, `vcruntime140*.dll`, `vcomp140.dll` рядом с `.exe`, а также с
 `transcribe.dll`, модулями `ggml*.dll`, `contract.json` и `licenses\` из
-`transcribecpp-runtime` (шаг 5a) и с рантаймом llama.cpp из `llama-runtime`
-(шаг 5b): `llama.dll`, `ggml.dll`, `ggml-base.dll`, `ggml-vulkan.dll`,
-per-ISA `ggml-cpu-*.dll`, `libomp.dll`, `LICENSE-LLVM-OpenMP` и `LICENSE`
-(MIT — докладывается CI-шагом; при локальной сборке — вручную, шаг 5b).
+`transcribecpp-runtime` (шаг 5a) и с рантаймом llama.cpp в **подкаталоге**
+`llama-runtime\` (шаг 5b): `llama.dll`, `ggml.dll`, `ggml-base.dll`,
+`ggml-vulkan.dll`, per-ISA `ggml-cpu-*.dll`, `libomp.dll`,
+`LICENSE-LLVM-OpenMP` и `LICENSE` (MIT — докладывается CI-шагом; при
+локальной сборке — вручную, шаг 5b). Одноимённые `ggml*.dll` в корне — только
+от transcribe.cpp; набор llama.cpp изолирован в подкаталоге (тикет 11).
 
 > **Оговорка про «чистую» машину:** audio.cpp работает без VC++ Redistributable
 > (рантайм забандлен), а transcribe.cpp — **нет**: ему нужны системные
