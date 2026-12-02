@@ -18,9 +18,9 @@ pnpm run tauri:build        # сборка пакетов
 ```
 
 Но сначала: системные пакеты (шаг 1), frontend-зависимости (шаг 2), sidecar
-`llama-helper` (шаг 3) и стейджинг нативных библиотек: audio.cpp — для
-диаризации (шаг 5), transcribe.cpp — для единственного движка транскрибации
-(шаг 6).
+`llama-helper` (шаг 3) и стейджинг нативных библиотек: llama.cpp — для
+саммаризации (шаг 3a), audio.cpp — для диаризации (шаг 5), transcribe.cpp —
+для единственного движка транскрибации (шаг 6).
 
 ---
 
@@ -31,24 +31,25 @@ pnpm run tauri:build        # сборка пакетов
 ```bash
 sudo apt update
 sudo apt install -y \
-  build-essential cmake git pkg-config \
+  build-essential git pkg-config \
   libasound2-dev libpipewire-0.3-dev \
   libgtk-3-dev libwebkit2gtk-4.1-dev \
   libsoup-3.0-dev libssl-dev
 ```
 
-(libclang из пакетов ставить не нужно — LLVM скачивается в `.tools/`, см. ниже в таблице)
+(CMake и libclang на Linux не нужны: llama.cpp больше не компилируется из
+исходников — sidecar загружает готовый рантайм, а bindgen с libclang остался
+только на macOS, см. [BUILDING.md](BUILDING.md#local-llvm-toolchain-tools))
 
 Что зачем:
 
 | Пакет | Зачем |
 | --- | --- |
-| `cmake`, `build-essential` | сборка нативных C/C++ зависимостей (llama.cpp для sidecar, обвязки `build.rs`) |
+| `build-essential` | C-тулчейн для линковки Rust и обвязок `build.rs` |
 | `pkg-config` | поиск системных библиотек |
 | `libasound2-dev`, `libpipewire-0.3-dev` | захват звука (микрофон, системный звук) |
 | `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev` | окно и webview Tauri |
 | `libssl-dev` | HTTPS |
-| `libclang` (LLVM) | `bindgen` при сборке `llama-helper` — скачать LLVM в `.tools/`, см. [BUILDING.md](BUILDING.md#local-llvm-toolchain-tools) |
 
 Инструменты JS/Rust:
 
@@ -108,6 +109,57 @@ ls frontend/src-tauri/binaries/
 
 ---
 
+## 3a. Рантайм llama.cpp для саммаризации (обязательно для локальных саммари)
+
+Sidecar `llama-helper` загружает запиненный рантайм llama.cpp (релиз v1.1.0 →
+nightly b12774) через dlopen из каталога, разрешаемого при старте. Стейджинг
+одной командой (скачивает lane `ubuntu-vulkan-x64` / `ubuntu-vulkan-arm64` с
+проверкой SHA-256 по пинам в скрипте):
+
+```bash
+cd <repo>/frontend
+pnpm run stage:llama            # скачивание + проверка хэша + распаковка
+pnpm run stage:llama --verify   # проверка целостности staged-набора
+```
+
+Это раскладывает `libllama.so.1`, `libggml.so.1`, `libggml-base.so.1`, модуль
+Vulkan (`libggml-vulkan.so`), per-ISA CPU-модули, CLI-бинарники и лицензии
+плоско в gitignored `frontend/src-tauri/llama-runtime/`. В debug-сборке
+sidecar сам находит этот каталог (compile-time fallback) — дополнительных
+действий не нужно.
+
+Порядок разрешения рантайма (`llama-helper/src/runtime.rs`):
+`LLAMA_RUNTIME_PATH` (битое значение — жёсткая ошибка с именем переменной) →
+подкаталог `llama-runtime` рядом с исполняемым файлом → плоско рядом с
+исполняемым файлом → (только debug) каталог стейджинга.
+
+Режим вычислений общий для транскрибации, диаризации и саммаризации
+(«Режим вычислений»: Авто / Vulkan (ГПУ) / CPU в настройках); приложение читает
+его на старте каждой генерации саммари и передаёт в sidecar, поэтому новое
+значение применяется со следующей генерации без перезапуска. Поведение:
+
+- **Vulkan при недоступном драйвере** — генерация уходит на CPU (апстримная
+  деградация плюс один управляемый ретрай при ошибке создания модели/контекста),
+  в начале генерации показывается toast «Конспект создаётся на CPU»
+  (не чаще одного раза за сессию приложения, в том числе в режиме Авто),
+  в stderr sidecar'а — WARN с запрошенным и фактическим бэкендами.
+  Транскрипты и конспекты не страдают, только медленнее.
+- **Честный VRAM-детект** — число GPU-слоёв считается от реальной свободной
+  VRAM выбранного устройства; при нехватке VRAM выполняется частичный offload.
+
+Диагностика — stderr sidecar'а (в dev попадает в терминал): строки загрузки
+рантайма и устройств ggml с free/total VRAM, число offload-слоёв, WARN про
+фолбэк. Апстримные env-ручки прокидываются до sidecar'а:
+`GGML_VK_VISIBLE_DEVICES` (рабочий выключатель Vulkan для проверки фолбэка;
+`GGML_DISABLE_VULKAN` в dlopen-схеме не действует) и `GGML_BACKEND_PATH`.
+
+Если рантайм не застейджен, транскрибация и диаризация от этого не зависят
+(их доступность определяется шагами 5–6), а генерация саммари через
+«Встроенный ИИ» завершится понятной ошибкой sidecar'а со списком просмотренных
+каталогов. Это не краш приложения.
+
+---
+
 ## 4. Запуск приложения
 
 ```bash
@@ -115,9 +167,10 @@ cd <repo>/frontend
 pnpm run tauri:dev
 ```
 
-Приложение собирается без GPU-фич: у единственного движка транскрибации
-(transcribe.cpp) режим вычисления выбирается в настройках (Авто / Vulkan / CPU)
-и применяется в рантайме — см. шаг 6. На машине без GPU всё работает в CPU-режиме.
+Приложение собирается без GPU-фич: режим вычисления (Авто / Vulkan / CPU)
+выбирается в настройках и применяется в рантайме всеми тремя движками —
+транскрибацией (transcribe.cpp, шаг 6), диаризацией (audio.cpp, шаг 5) и
+саммаризацией (llama.cpp, шаг 3a). На машине без GPU всё работает в CPU-режиме.
 
 Либо напрямую через CLI:
 
@@ -284,15 +337,16 @@ cd <repo>/frontend
 | Симптом | Причина и решение |
 | --- | --- |
 | `cargo: command not found` | не установлен Rust: https://rust-lang.org/tools/install |
-| `Unable to find libclang` | LLVM не скачан в `.tools/` или не заданы `LLVM_CONFIG_PATH`/`LIBCLANG_PATH` — см. [BUILDING.md](BUILDING.md#local-llvm-toolchain-tools) |
 | `failed to find a pre-opened...` / пустое окно | не хватает `libwebkit2gtk-4.1-dev`; проверить `pkg-config --exists webkit2gtk-4.1` |
 | `Missing external binary ... llama-helper` | не выполнен шаг 3 (sidecar не застейджен) |
+| Саммари «Встроенный ИИ» падает с ошибкой про рантайм | не выполнен шаг 3a (`pnpm run stage:llama`) — sidecar не нашёл рантайм llama.cpp; в dev проверьте `frontend/src-tauri/llama-runtime/` или задайте `LLAMA_RUNTIME_PATH` |
+| Toast «Конспект создаётся на CPU» при саммари | нет рабочего Vulkan-драйвера — штатный фолбэк на CPU; новый режим применяется со следующей генерации без перезапуска; toast показывается не чаще одного раза за сессию (шаг 3a) |
 | Сборка падает на `alsa-sys` | нет `libasound2-dev` |
 | Диаризация: `no_runtime` | не задан `AUDIOCPP_LIBRARY_PATH` и библиотеки нет рядом с exe — шаг 5 |
 | transcribeCpp: «library not found» | не выполнен `pnpm run stage:transcribe` (шаг 6) и библиотека не найдена по порядку поиска |
 | transcribeCpp: ошибка несовместимого ABI | `contract.json` рядом с библиотекой не совпадает с пином v0.4.2 / `f99ad4169374b8f3` — застейджерите рантайм заново (`pnpm run stage:transcribe`) или укажите корректную библиотеку через `TRANSCRIBECPP_LIBRARY_PATH` |
 | transcribeCpp: предупреждение «…continues on the CPU backend» | Vulkan-драйвер недоступен — это штатный фолбэк на CPU; для Vulkan проверьте `vulkaninfo` и перезапустите приложение после смены режима |
-| Долгая первая сборка | нормально: компилируются llama.cpp (sidecar) и весь Rust-граф |
+| Долгая первая сборка | нормально: компилируется весь Rust-граф (llama.cpp из исходников больше не собирается — рантайм стейджится готовым, шаг 3a) |
 
 ---
 

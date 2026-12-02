@@ -38,7 +38,7 @@ graph TD
 *   **Audio Engine:** Captures audio from the microphone and system, processes it, and prepares it for transcription.
 *   **Transcription Engine:** Uses local speech-to-text models through a single engine, [transcribe.cpp](adr/0006-transcribe-cpp-as-fourth-engine.md), integrated in-process through a C ABI (prebuilt transcribe.cpp runtime, Vulkan/CPU compute modes, GGUF model catalog). Speaker diarization is a separate stage performed by the audio.cpp library (Nemotron-3 Diarization model) and is independent of the transcription provider — see [ADR 0001](adr/0001-audio-cpp-as-third-engine.md) (ASR part obsolete) and [ADR 0004](adr/0004-diarization-independent-of-transcription-provider.md).
 *   **Database:** A local SQLite database that stores meeting metadata, transcripts, and summaries.
-*   **Summary Engine:** Generates meeting summaries using various Large Language Models (LLMs), including local models via Ollama.
+*   **Summary Engine:** Generates meeting summaries using various Large Language Models (LLMs). The built-in local provider (BuiltInAI) runs GGUF models from its own catalog in the `llama-helper` sidecar, which dlopens the pinned, staged llama.cpp runtime (release v1.1.0 → nightly b12774) and follows the shared compute-mode setting with a managed Vulkan→CPU fallback — see [ADR 0008](adr/0008-summary-on-staged-llamacpp-runtime.md). Ollama and cloud providers (OpenAI, Claude, Groq, OpenRouter, custom OpenAI-compatible endpoints) remain available and are unaffected by the compute mode.
 
 ## Frontend and Native Communication
 

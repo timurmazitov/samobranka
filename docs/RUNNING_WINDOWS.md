@@ -6,7 +6,10 @@
 > (нужны MSVC, WiX, NSIS и подпись). В репозитории для этого есть готовый
 > CI-workflow `.github/workflows/build-windows.yml`.
 
-Целевой трипл: `x86_64-pc-windows-msvc`. Требуется AVX2-совместимый x64 CPU.
+Целевой трипл: `x86_64-pc-windows-msvc`. Специальных требований к CPU нет:
+приложение собирается с базовым x86-64 target'ом Rust, а ISA-оптимизации
+живут в per-ISA CPU-модулях ggml, которые стейдженные рантаймы выбирают в
+рантайме.
 
 ---
 
@@ -45,7 +48,9 @@ link
 Если `cl` не найден, откройте именно Developer PowerShell (обычный PowerShell не
 подхватывает окружение MSVC).
 
-CMake идёт в комплекте с Build Tools; отдельная установка не нужна (`cmake --version`).
+CMake не нужен: llama.cpp больше не компилируется из исходников — sidecar
+загружает staged-рантайм (шаг 5b), и в графе зависимостей не осталось
+нативных C/C++ сборок.
 
 ---
 
@@ -294,8 +299,9 @@ cd <repo>\frontend
 pnpm run tauri:dev
 ```
 
-Приложение компилируется без GPU-фич; режим вычисления transcribe.cpp
-(Авто / Vulkan / CPU) выбирается в настройках и применяется в рантайме — шаг 5a.
+Приложение компилируется без GPU-фич; режим вычисления (Авто / Vulkan / CPU)
+выбирается в настройках и применяется в рантайме всеми тремя движками —
+транскрибацией (шаг 5a), диаризацией (шаг 5) и саммаризацией (шаг 5b).
 
 Логи разработки: терминал + `%APPDATA%\ai.samobranka.app\logs-dev\`.
 
@@ -315,15 +321,14 @@ pnpm run tauri:build
 <repo>\target\release\bundle\nsis\*.exe
 ```
 
-Сборка варианта, близкого к релизному (переносимый x86-64-v2, без AVX-512):
-
-```powershell
-$env:CMAKE_PROJECT_INCLUDE = "$PWD\.github\force-portable-ggml.cmake"
-$env:RUSTFLAGS = "-C target-cpu=x86-64-v2"
-
-cd frontend
-pnpm run tauri:build
-```
+Сборка, близкая к релизной, — это те же команды: distribution-workflow'ы
+больше не выставляют ни `CMAKE_PROJECT_INCLUDE`/`force-portable-ggml.cmake`,
+ни `RUSTFLAGS=-C target-cpu=x86-64-v2` (механизм удалён вместе со статической
+сборкой llama.cpp, которую он обслуживал); отличия CI — только стейджинг
+рантаймов (шаги 5/5a/5b) и подпись. Локально повторите стейджинг теми же
+командами (`stage-audiocpp-runtime.ps1`, `pnpm run stage:transcribe`,
+`pnpm run stage:llama` + докладка MIT `LICENSE` из шага 5b) до
+`pnpm run tauri:build`.
 
 Только установщик нужного типа — через CLI напрямую:
 
@@ -399,7 +404,7 @@ cd frontend
 | transcribeCpp: предупреждение про CPU | нет рабочего Vulkan-драйвера (нужен системный `vulkan-1.dll`) или не установлен VC++ Redistributable; фолбэк на CPU штатный, смена режима вычислений требует перезапуска |
 | Требуется `TAURI_SIGNING_PRIVATE_KEY` | updater-артефакты включены (`createUpdaterArtifacts: true`): для локальной сборки передайте minisign-ключ в эту переменную или собирайте с `--config`, отключающим `createUpdaterArtifacts` |
 | Приложение падает на чистой машине | не забандлен MSVC-рантайм — проверить содержимое `audiocpp-runtime` в установке |
-| Долгая первая сборка | нормально: компилируются llama.cpp (sidecar) и весь Rust-граф |
+| Долгая первая сборка | нормально: компилируется весь Rust-граф (llama.cpp из исходников больше не собирается — рантайм стейджится готовым, шаг 5b) |
 | Транскрибация на CPU вместо GPU | нет рабочего Vulkan-драйвера (нужен системный `vulkan-1.dll` с драйверами GPU) — штатный фолбэк; проверьте режим «Режим вычислений» и перезапустите приложение после его смены |
 | Toast «Конспект создаётся на CPU» при саммари | нет рабочего Vulkan-драйвера (нужен системный `vulkan-1.dll`) — штатный фолбэк саммаризации на CPU; новый режим применяется со следующей генерации без перезапуска; toast показывается не чаще одного раза за сессию приложения (шаг 5b) |
 
@@ -410,19 +415,19 @@ cd frontend
 `.github/workflows/build-windows.yml` дополнительно делает то, чего нет в локальной
 сборке:
 
-- выставляет `RUSTFLAGS=-C target-cpu=x86-64-v2` и
-  `CMAKE_PROJECT_INCLUDE=.github/force-portable-ggml.cmake` (отключает `GGML_NATIVE`,
-  запрещает AVX-512 — переносимость sidecar llama-helper);
-- проверяет переносимость через `.github/verify-portable-ggml.cjs`;
 - стейджерит рантаймы audio.cpp (шаг 5) и transcribe.cpp (шаг 5a) с проверкой SHA256;
 - стейджерит рантайм llama.cpp (`pnpm run stage:llama` + `--verify`, шаг 5b)
   и докладывает MIT `LICENSE` llama.cpp из запиненного тега `v1.1.0` с
   проверкой SHA-256;
 - подписывает код через DigiCert KeyLocker (Authenticode).
 
-Vulkan SDK в этом workflow не ставится: единственный движок транскрибации
-(transcribe.cpp) грузит prebuilt-рантайм в рантайме и использует системный
-Vulkan-загрузчик с драйверами GPU.
+Vulkan SDK в этом workflow не ставится — как и в любой другой сборке: все три
+движка (transcribe.cpp, audio.cpp, llama.cpp) грузят prebuilt-рантаймы в
+рантайме и используют системный Vulkan-загрузчик с драйверами GPU, а статическая
+сборка llama.cpp удалена вместе с её CMake-хуком переносимости
+(`force-portable-ggml.cmake`), `RUSTFLAGS=-C target-cpu=x86-64-v2` и
+верификатором `verify-portable-ggml.cjs` — портабельность по ISA дают
+per-ISA CPU-модули апстрима.
 
 Для локальной сборки всё это опционально; раздел 7 показывает, как повторить
-переносимую конфигурацию, если нужен установщик «как в релизе».
+релизную конфигурацию, если нужен установщик «как в релизе».

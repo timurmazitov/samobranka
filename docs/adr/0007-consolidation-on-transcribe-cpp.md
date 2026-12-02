@@ -1,6 +1,8 @@
 # 0007. Консолидация транскрибации на transcribe.cpp
 
-> **Статус: принято (2026-11-21).** Supersedes: [ADR 0001](0001-audio-cpp-as-third-engine.md) в части ASR (audio.cpp как движок транскрибации), [ADR 0006](0006-transcribe-cpp-as-fourth-engine.md) в части соседства движков. [ADR 0004](0004-diarization-independent-of-transcription-provider.md) остаётся в силе без изменений.
+> **Статус: частично superseded ([ADR 0008](0008-summary-on-staged-llamacpp-runtime.md), 2026-12-02).** Supersedes: [ADR 0001](0001-audio-cpp-as-third-engine.md) в части ASR (audio.cpp как движок транскрибации), [ADR 0006](0006-transcribe-cpp-as-fourth-engine.md) в части соседства движков. [ADR 0004](0004-diarization-independent-of-transcription-provider.md) остаётся в силе без изменений.
+>
+> ADR 0008 отменяет три положения этого решения: «sidecar `llama-helper` не затронут» (саммаризация переведена на staged-рантайм llama.cpp через dlopen FFI), требование libclang для bindgen в `llama-cpp-sys-2` (зависимость удалена; libclang остаётся только для macOS `coreaudio-sys`) и Vulkan SDK в CI для `llama-helper` (шаги удалены — ни одна сборка больше не требует Vulkan SDK). Текст ниже сохранён как история решений.
 
 Локальная транскрибация консолидирована на единственном движке **transcribe.cpp** (провайдер `transcribeCpp`, ADR 0006): движки Whisper (whisper-rs) и Parakeet (ONNX Runtime) удалены полностью, ASR-путь audio.cpp (GigaAM) выведен из транскрибации. Мотивация: четыре движка распознавания в одном приложении — это тяжёлые компилируемые зависимости (whisper-rs, ONNX Runtime), отдельные компилируемые GPU-сборки (cuda/vulkan/metal/coreml/hipblas/openblas), свои CI-шаги и раздутый UI настроек, при том что transcribe.cpp покрывает нужный набор GGUF-моделей (русские и мультиязычные), активно развивается и не требует компилируемых GPU-фич. ASR audio.cpp дублировал transcribe.cpp, а GigaAM планировался к удалению из каталога audio.cpp.
 

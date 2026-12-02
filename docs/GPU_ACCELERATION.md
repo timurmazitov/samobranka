@@ -4,7 +4,7 @@ Samobranka has no compile-time GPU build variants. The application always compil
 
 *   **Transcription** runs on the prebuilt transcribe.cpp runtime (staged with `pnpm run stage:transcribe`) and follows the compute-mode setting in **Settings → Transcript Model**: **Auto**, **Vulkan (GPU)**, or **CPU**.
 *   **Diarization** runs on the audio.cpp library (Nemotron-3 Diarization model) and follows the same compute-mode setting as transcription; in **Auto** it picks its compute backend from the available hardware.
-*   **Summaries** via the local `llama-helper` sidecar can use its optional GPU features (`metal`, `cuda`, `vulkan`); the shipped release lanes build it CPU-only on Windows/Linux and with Metal on macOS. See the [build instructions](BUILDING.md#first-run-sidecar-setup).
+*   **Summaries** via the local `llama-helper` sidecar run on the pinned, staged llama.cpp runtime (release `v1.1.0` → nightly `b12774`, staged with `pnpm run stage:llama`) and follow the same compute-mode setting as transcription and diarization. Windows gets GPU summaries through the Vulkan lane for the first time; macOS uses the Metal lane. See the [build instructions](BUILDING.md#first-run-sidecar-setup).
 
 ## transcribe.cpp (transcription)
 
@@ -39,15 +39,29 @@ loads the same catalog, so switching the compute backend (or moving a model
 directory between machines) never invalidates an already-downloaded model or
 any setting.
 
+## Summaries (llama.cpp)
+
+Local summary generation (the BuiltInAI provider) runs in the `llama-helper` sidecar, which dlopens the pinned, staged llama.cpp runtime (release `v1.1.0` → nightly `b12774`, SHA-256-pinned per asset; stage it with `pnpm run stage:llama`). The sidecar follows the same compute-mode setting as transcription and diarization (**Settings → Transcript Model** → **Auto** / **Vulkan (GPU)** / **CPU**); cloud summary providers and Ollama are unaffected by it.
+
+*   **Auto** — the Vulkan module is loaded with the CPU modules; when the ggml device registry sees no usable GPU, generation runs on CPU. This is the intended auto semantics, not a fallback.
+*   **Vulkan (GPU)** — GPU offload is requested; the number of offloaded layers is computed from the actually selected device's real free/total VRAM (`ggml_backend_dev_memory`), with partial offload when the VRAM does not fit the whole model.
+*   **CPU** — GPU devices are never selected and no layers are offloaded.
+
+The setting is read at the start of every summary generation and passed to the sidecar in the generate/prepare requests (protocol v3), so a change applies from the next generation without restarting the app. The `ping` response carries the protocol version, letting the app diagnose an outdated sidecar binary.
+
+**CPU fallback.** When the requested non-CPU backend cannot serve the model — no device, no driver, or model/context creation failing on the GPU backend — the sidecar degrades or retries exactly once on CPU, logs a WARN with the requested and actual backends (both errors when the retry itself fails), and the app emits `summary-backend-warning` before generation starts, surfaced as a toast at most once per app session — also in **Auto** mode, whose detection is a heuristic that can false-positive exactly on the machines that fall back. The fallback does not stick: each new generation retries the requested mode. One honest limitation: degenerate output from a numerically broken driver (the session is created successfully but generation produces garbage) is not detected by this creation-time mechanism.
+
+There is **no CUDA codepath**: no lane ships a CUDA module, uniformly with audio.cpp; NVIDIA hardware is accelerated through Vulkan. Diagnostic env knobs are passed through to the sidecar: `GGML_VK_VISIBLE_DEVICES` (a working Vulkan kill-switch for testing the fallback — `GGML_DISABLE_VULKAN` only applies to statically linked builds and does nothing in the dlopen scheme), `GGML_BACKEND_PATH`, and `LLAMA_RUNTIME_PATH` overriding the runtime directory itself.
+
 ## Platform Notes
 
 ### Linux
 
-Nothing to install for GPU acceleration: the Vulkan loader comes from the system with the GPU drivers. The transcribe.cpp runtime is staged with `pnpm run stage:transcribe` (see [RUNNING_LINUX.md](RUNNING_LINUX.md)). The optional `vulkan` feature of the `llama-helper` sidecar is the only build that needs a Vulkan SDK, and only if you choose to build it that way.
+Nothing to install for GPU acceleration: the Vulkan loader comes from the system with the GPU drivers. The transcribe.cpp runtime is staged with `pnpm run stage:transcribe` and the llama.cpp runtime behind summaries with `pnpm run stage:llama` (see [RUNNING_LINUX.md](RUNNING_LINUX.md)). No build anywhere needs a Vulkan SDK — the sidecar dlopens the staged runtime instead of compiling llama.cpp. The staged Ubuntu archives additionally expect `libgomp1` at runtime (present on any desktop system; without `libvulkan1` the Vulkan module simply does not load and summaries fall back to CPU).
 
 ### macOS
 
-The transcribe.cpp `macos-arm64-metal` lane provides Metal acceleration at runtime; no configuration is required.
+The transcribe.cpp `macos-arm64-metal` lane provides Metal acceleration at runtime; no configuration is required. The staged llama.cpp `macos-arm64` lane behind summaries likewise carries the Metal backend module (`libggml-metal.dylib`), so summary Metal acceleration works out of the box.
 
 ### Windows
 

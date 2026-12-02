@@ -39,7 +39,7 @@ Instead of compiling GPU backends, the workflows stage prebuilt native runtimes 
 
 ### Bundling the staged runtimes
 
-`tauri.windows.conf.json` maps `audiocpp-runtime`, `transcribecpp-runtime` and `llama-runtime` into the Windows install root, flat next to the executables — that is where the engines probe at runtime. **Linux and macOS have no equivalent mapping yet** (a pre-existing gap that also applies to transcribe.cpp): the staged trees are downloaded and verified in CI, but only Windows installers currently carry them.
+`tauri.windows.conf.json` maps `audiocpp-runtime` and `transcribecpp-runtime` into the Windows install root, flat next to the executables, and `llama-runtime` into a same-named **subdirectory** of the install root — that is where the engines probe at runtime. The subdirectory isolates the llama.cpp `ggml*.dll` from the transcribe.cpp runtime's same-named DLLs (a flat layout would overwrite them; the sidecar probes the subdirectory first and falls back to the flat exe directory for pre-isolation installs). **Linux and macOS have no equivalent mapping yet** (a pre-existing gap that also applies to transcribe.cpp): the staged trees are downloaded and verified in CI, but only Windows installers currently carry them.
 
 ## Verification
 
@@ -52,7 +52,7 @@ Instead of compiling GPU backends, the workflows stage prebuilt native runtimes 
    - transcribe.cpp staging + `--verify` steps completed.
    - On Windows, the audio.cpp runtime verify step found `audiocpp.dll` and the MSVC bundle, and the llama.cpp MIT license step completed.
 3. **Check the bundle (Windows)**
-   - The install root contains the llama.cpp module set (`llama.dll`, `ggml*.dll`, `LICENSE`, `LICENSE-LLVM-OpenMP`) next to `llama-helper.exe`.
+   - The install root contains the llama.cpp module set (`llama.dll`, `ggml*.dll`, `LICENSE`, `LICENSE-LLVM-OpenMP`) in the `llama-runtime\` subdirectory; only the transcribe.cpp `ggml*.dll` lie flat next to the executables.
 
 ### Runtime Verification
 
@@ -82,4 +82,4 @@ A SHA-256 mismatch deletes the partial download and fails the step by design: tr
 - The Tauri app and the `llama-helper` sidecar always compile CPU-only Rust; acceleration is a runtime decision of the staged transcribe.cpp / audio.cpp / llama.cpp runtimes through the system Vulkan loader (Metal on macOS), with automatic CPU fallback.
 - ISA portability comes from the upstream per-ISA CPU modules in the staged archives; the portable CMake hook, `x86-64-v2` RUSTFLAGS and the pre-bundle ggml verifier were removed with the static llama.cpp build.
 - No workflow installs a Vulkan SDK.
-- CUDA remains an out-of-CI, local source-build choice.
+- CUDA is not shipped in any staged lane and has no codepath in the app; NVIDIA GPUs are served through Vulkan, uniformly across the engines.
