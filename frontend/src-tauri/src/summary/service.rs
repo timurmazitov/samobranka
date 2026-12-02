@@ -18,12 +18,56 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 use log::{error, info, warn};
 
 static METADATA_CACHE: LazyLock<ModelMetadataCache> =
     LazyLock::new(|| ModelMetadataCache::new(Duration::from_secs(300)));
+
+/// Event emitted when a BuiltInAI summary generation runs on a different
+/// compute backend than the shared «режим вычислений» setting requested
+/// (Vulkan → CPU on a machine without a working Vulkan driver), or when the
+/// sidecar's managed CPU retry was needed. The service layer emits it once
+/// per generation job, right after the sidecar's eager `prepare` reports the
+/// outcome and before the first chunk generates, so the warning reaches the
+/// user at the beginning of the slow CPU generation rather than after it.
+/// The frontend dedups its toast to once per app session while the native
+/// WARN log stays per-fallback.
+pub const SUMMARY_BACKEND_WARNING_EVENT: &str = "summary-backend-warning";
+
+/// Payload of [`SUMMARY_BACKEND_WARNING_EVENT`]: the meeting, the backend
+/// token that was requested, and the token the model actually runs on, both
+/// as sidecar protocol strings (`auto`/`vulkan`/`cpu`). The structured pair —
+/// not a ready-made sentence — is what lets the frontend build a fully
+/// translated toast.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SummaryBackendWarningEvent {
+    pub meeting_id: String,
+    pub requested: String,
+    pub actual: String,
+}
+
+/// Maps the sidecar's prepare report to the warning event the job owes, or
+/// `None` when there is nothing to warn about: the requested backend was
+/// honored, or `auto` degraded to CPU without needing the managed retry
+/// (auto's degradation is its semantics, not a fallback). An explicit
+/// request that did not hold (requested≠actual) or a managed retry
+/// (`fallback`) each owe the event — including in `auto` mode, where a retry
+/// means the autodetect was wrong on exactly this machine. Pure so the emit
+/// decision and the payload shape are unit-tested without an `AppHandle`,
+/// the same way the diarization warning mapper is.
+pub fn summary_backend_warning_event(
+    meeting_id: &str,
+    report: &crate::summary::summary_engine::client::BuiltinBackendReport,
+) -> Option<SummaryBackendWarningEvent> {
+    let explicit_mismatch = report.requested != "auto" && report.requested != report.actual;
+    (explicit_mismatch || report.fallback).then(|| SummaryBackendWarningEvent {
+        meeting_id: meeting_id.to_string(),
+        requested: report.requested.clone(),
+        actual: report.actual.clone(),
+    })
+}
 
 /// Reads the base system prompt used for summary generation.
 ///
@@ -565,6 +609,43 @@ impl SummaryService {
             crate::transcribe_cpp_engine::backend::ComputeMode::Auto
         };
 
+        // Eager backend preparation (ticket 07), mirroring the diarization
+        // pass's eager session creation: the sidecar loads the model now —
+        // with the managed Vulkan→CPU retry — so a fallback is known and
+        // reported BEFORE the first chunk generates; the generate requests
+        // of this job then reuse the loaded model. At most one event per
+        // generation job (the frontend dedups the toast per app session). A
+        // sidecar without the prepare request (protocol < v3) yields no
+        // report — the ticket-06 outdated-binary WARN covers that diagnosis
+        // — and a prepare failure only logs: generation surfaces load errors
+        // through its own path.
+        if provider == LLMProvider::BuiltInAI {
+            if let Some(app_data_dir) = app_data_dir.as_ref() {
+                match crate::summary::summary_engine::client::prepare_builtin_backend(
+                    app_data_dir,
+                    &model_name,
+                    builtin_backend,
+                )
+                .await
+                {
+                    Ok(Some(report)) => {
+                        if let Some(event) = summary_backend_warning_event(&meeting_id, &report) {
+                            if let Err(error) = app.emit(SUMMARY_BACKEND_WARNING_EVENT, &event) {
+                                warn!("Failed to emit summary-backend-warning for {meeting_id}: {error}");
+                            }
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        warn!(
+                            "BuiltInAI backend preparation failed for {meeting_id}: {error}; \
+                             generation will report any load error itself"
+                        );
+                    }
+                }
+            }
+        }
+
         if let Some(code) = &summary_language {
             info!("📝 Summary language preference: {}", code);
         }
@@ -795,7 +876,65 @@ impl SummaryService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::summary::summary_engine::client::BuiltinBackendReport;
     use chrono::TimeZone;
+
+    fn backend_report(requested: &str, actual: &str, fallback: bool) -> BuiltinBackendReport {
+        BuiltinBackendReport {
+            requested: requested.to_string(),
+            actual: actual.to_string(),
+            fallback,
+        }
+    }
+
+    #[test]
+    fn backend_warning_when_an_explicit_request_degraded_to_cpu() {
+        // The ticket's headline case: vulkan requested, no working Vulkan —
+        // the model runs on CPU and the job owes the warning BEFORE
+        // generation (upstream degradation needs no retry: fallback=false).
+        let event = summary_backend_warning_event("meeting-42", &backend_report("vulkan", "cpu", false))
+            .expect("vulkan requested but cpu actual owes the event");
+        assert_eq!(event.meeting_id, "meeting-42");
+        assert_eq!(event.requested, "vulkan");
+        assert_eq!(event.actual, "cpu");
+    }
+
+    #[test]
+    fn backend_warning_when_the_managed_retry_was_needed() {
+        let event = summary_backend_warning_event("meeting-42", &backend_report("vulkan", "cpu", true))
+            .expect("a managed retry owes the event");
+        assert_eq!(event.requested, "vulkan");
+        assert_eq!(event.actual, "cpu");
+    }
+
+    #[test]
+    fn backend_warning_in_auto_mode_only_when_the_retry_was_needed() {
+        // Story 5: a retry in auto mode means the autodetect was wrong on
+        // this machine — that toasts. But auto degrading to CPU on a GPU-less
+        // machine is the designed outcome, not a fallback: no event.
+        let retried = summary_backend_warning_event("m", &backend_report("auto", "cpu", true));
+        assert!(retried.is_some(), "auto + managed retry owes the event");
+        assert!(summary_backend_warning_event("m", &backend_report("auto", "cpu", false)).is_none());
+        assert!(summary_backend_warning_event("m", &backend_report("auto", "vulkan", false)).is_none());
+    }
+
+    #[test]
+    fn no_backend_warning_when_the_requested_backend_holds() {
+        assert!(summary_backend_warning_event("m", &backend_report("vulkan", "vulkan", false)).is_none());
+        assert!(summary_backend_warning_event("m", &backend_report("cpu", "cpu", false)).is_none());
+    }
+
+    #[test]
+    fn backend_warning_payload_serializes_the_structured_pair() {
+        let event = summary_backend_warning_event("meeting-42", &backend_report("vulkan", "cpu", false))
+            .unwrap();
+        let json = serde_json::to_string(&event).unwrap();
+        assert_eq!(
+            json,
+            r#"{"meeting_id":"meeting-42","requested":"vulkan","actual":"cpu"}"#
+        );
+    }
+
 
     #[tokio::test]
     async fn base_system_prompt_comes_from_settings_and_falls_back_to_default() {

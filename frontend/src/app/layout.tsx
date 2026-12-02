@@ -23,6 +23,7 @@ import { ConfigProvider } from '@/contexts/ConfigContext'
 import { OnboardingProvider } from '@/contexts/OnboardingContext'
 import { OnboardingFlow } from '@/components/onboarding'
 import { DownloadProgressToastProvider } from '@/components/shared/DownloadProgressToast'
+import { SummaryBackendWarningToastProvider } from '@/components/shared/SummaryBackendWarningToast'
 import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
@@ -240,6 +241,9 @@ export default function RootLayout({
                                   <ImportDialogProvider onOpen={handleOpenImportDialog}>
                                     {/* Download progress toast provider - listens for background downloads */}
                                     <DownloadProgressToastProvider />
+
+                                    {/* Summary backend-fallback warning - listens for summary-backend-warning */}
+                                    <SummaryBackendWarningToastProvider />
     
                                     {/* Show onboarding or main app */}
                                     {showOnboarding ? (

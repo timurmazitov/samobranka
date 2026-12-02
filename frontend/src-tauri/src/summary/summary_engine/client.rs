@@ -41,12 +41,29 @@ enum Request {
         // «режим вычислений» setting; protocol v2 (older sidecars ignore it).
         backend: String,
     },
+    /// Eager model load (protocol v3): the sidecar loads the model — with
+    /// the managed Vulkan→CPU retry — but generates nothing, so the app
+    /// learns the requested-vs-actual backend before generation starts.
+    /// Older sidecars answer the unknown type with an `error` response,
+    /// which `parse_prepare_response` tolerates as "no report".
+    Prepare {
+        model_path: String,
+        context_size: u32,
+        backend: String,
+    },
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Response {
     Response { text: String, error: Option<String> },
+    /// The answer to `Prepare`: the requested/actual backend tokens and
+    /// whether the managed CPU retry produced the load.
+    Prepared {
+        requested: String,
+        actual: String,
+        fallback: bool,
+    },
     Error { message: String },
 }
 
@@ -77,6 +94,17 @@ async fn get_sidecar_manager() -> Result<Arc<SidecarManager>> {
     global_manager
         .clone()
         .ok_or_else(|| anyhow!("Sidecar manager not initialized. Call init_sidecar_manager first."))
+}
+
+/// Get the global sidecar manager, initializing it on first use.
+async fn get_or_init_sidecar_manager(app_data_dir: &PathBuf) -> Result<Arc<SidecarManager>> {
+    let mut global_manager = SIDECAR_MANAGER.lock().await;
+    if global_manager.is_none() {
+        log::info!("Initializing sidecar manager");
+        let new_manager = SidecarManager::new(app_data_dir.clone())?;
+        *global_manager = Some(Arc::new(new_manager));
+    }
+    Ok(global_manager.clone().unwrap())
 }
 
 /// Get cached model path with read-through caching to avoid repeated filesystem I/O
@@ -164,15 +192,7 @@ pub async fn generate_with_builtin(
     let formatted_prompt =
         models::format_prompt(&model_def.template, system_prompt, user_prompt)?;
     // Get or initialize sidecar manager
-    let manager = {
-        let mut global_manager = SIDECAR_MANAGER.lock().await;
-        if global_manager.is_none() {
-            log::info!("Initializing sidecar manager");
-            let new_manager = SidecarManager::new(app_data_dir.clone())?;
-            *global_manager = Some(Arc::new(new_manager));
-        }
-        global_manager.clone().unwrap()
-    };
+    let manager = get_or_init_sidecar_manager(app_data_dir).await?;
 
     // Ensure sidecar is running with this model
     manager.ensure_running(model_path.clone()).await?;
@@ -248,8 +268,95 @@ pub async fn generate_with_builtin(
                 Ok(text)
             }
         }
+        // A `prepared` line answers prepare, not generate; reaching this arm
+        // means the protocol stream is out of sync, which must fail loudly
+        // rather than be mistaken for a generation result.
+        Response::Prepared { .. } => Err(anyhow!(
+            "Sidecar sent a prepare report to a generate request (protocol out of sync)"
+        )),
         Response::Error { message } => Err(anyhow!("Sidecar error: {}", message)),
     }
+}
+
+/// The backend report the sidecar's `prepare` response carries: the
+/// requested/actual backend tokens (sidecar protocol strings
+/// `auto`/`vulkan`/`cpu`) and whether the managed CPU retry produced the
+/// load. The service layer turns a requested≠actual pair or a fallback into
+/// the `summary-backend-warning` event (ticket 07).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltinBackendReport {
+    pub requested: String,
+    pub actual: String,
+    pub fallback: bool,
+}
+
+/// Maps a `prepare` response line to the backend report, or `None` when the
+/// sidecar predates the `prepare` request (protocol < v3) and answered the
+/// unknown type with an error — an outdated binary is diagnosed by the
+/// pong-version WARN, and generation proceeds without the early report.
+/// Pure, for testing.
+fn parse_prepare_response(response_json: &str) -> Result<Option<BuiltinBackendReport>> {
+    let response: Response = serde_json::from_str(response_json)
+        .with_context(|| format!("Failed to parse prepare response: {}", response_json))?;
+    Ok(match response {
+        Response::Prepared {
+            requested,
+            actual,
+            fallback,
+        } => Some(BuiltinBackendReport {
+            requested,
+            actual,
+            fallback,
+        }),
+        Response::Error { message } => {
+            log::info!(
+                "Sidecar has no prepare request (outdated binary?); \
+                 summary backend report unavailable: {}",
+                message
+            );
+            None
+        }
+        // A `response` line answers generate, not prepare; treat it as "no
+        // report" rather than an error so a confused sidecar cannot fail the
+        // job before generation even starts.
+        Response::Response { .. } => None,
+    })
+}
+
+/// Eagerly loads the BuiltInAI model in the sidecar — with the managed
+/// Vulkan→CPU retry — so a backend fallback is known BEFORE the first chunk
+/// generates (mirroring the diarization pass's eager session creation). The
+/// following generate requests reuse the loaded model. Called once per
+/// summary job by the service layer; a sidecar without the `prepare`
+/// request (protocol < v3) yields `Ok(None)`.
+pub async fn prepare_builtin_backend(
+    app_data_dir: &PathBuf,
+    model_name: &str,
+    backend: crate::transcribe_cpp_engine::backend::ComputeMode,
+) -> Result<Option<BuiltinBackendReport>> {
+    // Get model definition and resolve the model path with caching — the
+    // same resolution the generate path performs, so prepare and generate
+    // can never disagree about what to load.
+    let model_def = models::get_model_by_name(model_name)
+        .ok_or_else(|| anyhow!("Unknown model: {}", model_name))?;
+    let model_path = get_cached_model_path(app_data_dir, model_name)?;
+
+    let manager = get_or_init_sidecar_manager(app_data_dir).await?;
+    manager.ensure_running(model_path.clone()).await?;
+
+    let request = Request::Prepare {
+        model_path: model_path.to_string_lossy().to_string(),
+        context_size: model_def.context_size,
+        backend: backend.as_str().to_string(),
+    };
+    let request_json = serde_json::to_string(&request)?;
+
+    // The load can take as long as a generation's load phase; reuse the
+    // generation timeout.
+    let timeout = Duration::from_secs(models::GENERATION_TIMEOUT_SECS);
+    log::info!("Sending prepare request to sidecar (backend: {})", backend.as_str());
+    let response_json = manager.send_request(request_json, timeout).await?;
+    parse_prepare_response(&response_json)
 }
 
 /// Shutdown the global sidecar (graceful cleanup)
@@ -372,6 +479,49 @@ mod tests {
                 "mode {mode:?} must serialize as {token}: {json}"
             );
         }
+    }
+
+    #[test]
+    fn test_prepare_request_serializes_the_model_load_fields() {
+        // Ticket 07: one prepare per summary job, before the first chunk's
+        // generate, so a backend fallback is reported before generation.
+        let request = Request::Prepare {
+            model_path: "/models/qwen.gguf".to_string(),
+            context_size: 4096,
+            backend: "vulkan".to_string(),
+        };
+
+        let json = serde_json::to_string(&request).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"prepare","model_path":"/models/qwen.gguf","context_size":4096,"backend":"vulkan"}"#
+        );
+    }
+
+    #[test]
+    fn parse_prepare_response_maps_a_prepared_report() {
+        let json = r#"{"type":"prepared","requested":"vulkan","actual":"cpu","fallback":true}"#;
+        let report = parse_prepare_response(json)
+            .expect("a well-formed response parses")
+            .expect("a prepared response carries a report");
+        assert_eq!(report.requested, "vulkan");
+        assert_eq!(report.actual, "cpu");
+        assert!(report.fallback);
+    }
+
+    #[test]
+    fn parse_prepare_response_tolerates_a_sidecar_without_prepare() {
+        // A pre-v3 sidecar answers the unknown request type with an error
+        // response; the app must read that as "no backend report", not as a
+        // failure — generation proceeds and reports its own errors.
+        let json = r#"{"type":"error","message":"Invalid request: unknown variant `prepare`"}"#;
+        let report = parse_prepare_response(json).expect("an error response is tolerated");
+        assert!(report.is_none());
+    }
+
+    #[test]
+    fn parse_prepare_response_rejects_garbage() {
+        assert!(parse_prepare_response("not json").is_err());
     }
 
     #[test]

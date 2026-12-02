@@ -951,7 +951,9 @@
       "failedRetry": "Summary generation failed. Please retry.",
       "processing": "Processing transcript...",
       "completed": "Summary completed",
-      "errorStatus": "Error generating summary"
+      "errorStatus": "Error generating summary",
+      "backendFallback": "Summary is running on CPU",
+      "backendFallbackDescription": "Summary generation continues on {{actual}} and may take longer because {{requested}} is unavailable."
     },
     "copy": {
       "fetchForCopyFailed": "Failed to fetch transcripts for copying",
