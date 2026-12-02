@@ -28,6 +28,13 @@ pub struct LayerEstimate {
     pub kv_cache_gb: f32,
     /// VRAM minus the 0.5 GiB safety reserve; may be negative.
     pub safe_vram_gb: f32,
+    /// Weight cost of one layer (`file_size_gb / model_layers`); 0 on the
+    /// short-circuited CPU-only paths (the breakdown is only defined when
+    /// the per-layer division actually ran).
+    pub weight_per_layer_gb: f32,
+    /// KV-cache cost of one layer (`kv_cache_gb / model_layers`); 0 on the
+    /// short-circuited CPU-only paths.
+    pub kv_per_layer_gb: f32,
 }
 
 /// Pure GPU layer-count heuristic: how many of `model_layers` fit into
@@ -50,14 +57,19 @@ pub fn estimate_gpu_layers(
     // Safety buffer (500MB) for OS/Display
     let safe_vram_gb = vram_gb - 0.5;
 
-    let layers = if file_size_gb <= 0.0 || safe_vram_gb <= 0.0 || model_layers == 0 {
-        0
-    } else {
-        let weight_per_layer = file_size_gb / model_layers as f32;
-        let kv_per_layer = kv_cache_gb / model_layers as f32;
-        let total_per_layer = weight_per_layer + kv_per_layer;
-        ((safe_vram_gb / total_per_layer).floor() as u32).min(model_layers)
-    };
+    // The per-layer cost breakdown the load diagnostics also print; 0 on the
+    // short-circuited CPU-only paths so it is never NaN/inf from dividing by
+    // a zero layer count.
+    let (layers, weight_per_layer_gb, kv_per_layer_gb) =
+        if file_size_gb <= 0.0 || safe_vram_gb <= 0.0 || model_layers == 0 {
+            (0, 0.0, 0.0)
+        } else {
+            let weight_per_layer = file_size_gb / model_layers as f32;
+            let kv_per_layer = kv_cache_gb / model_layers as f32;
+            let total_per_layer = weight_per_layer + kv_per_layer;
+            let layers = ((safe_vram_gb / total_per_layer).floor() as u32).min(model_layers);
+            (layers, weight_per_layer, kv_per_layer)
+        };
 
     LayerEstimate {
         layers,
@@ -65,6 +77,8 @@ pub fn estimate_gpu_layers(
         file_size_gb,
         kv_cache_gb,
         safe_vram_gb,
+        weight_per_layer_gb,
+        kv_per_layer_gb,
     }
 }
 
@@ -139,8 +153,8 @@ pub fn default_gpu_layers(
         return (0, gpu);
     }
 
-    let weight_per_layer = estimate.file_size_gb / estimate.model_layers as f32;
-    let kv_per_layer = estimate.kv_cache_gb / estimate.model_layers as f32;
+    let weight_per_layer = estimate.weight_per_layer_gb;
+    let kv_per_layer = estimate.kv_per_layer_gb;
     eprintln!(
         "   • Cost per layer: {:.2} MB (Weights) + {:.2} MB (KV) = {:.2} MB",
         weight_per_layer * 1024.0,
@@ -249,5 +263,21 @@ mod tests {
         let estimate = estimate_gpu_layers(4.0, 33, 8.0, 2048);
         assert!((estimate.kv_cache_gb - 0.512).abs() < 1e-6);
         assert!((estimate.safe_vram_gb - 7.5).abs() < 1e-6);
+        // The per-layer cost breakdown the load diagnostics print:
+        // 4 GiB weights / 33 layers and 0.512 GiB KV / 33 layers.
+        assert!((estimate.weight_per_layer_gb - 4.0 / 33.0).abs() < 1e-6);
+        assert!((estimate.kv_per_layer_gb - 0.512 / 33.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_per_layer_breakdown_is_zero_on_the_cpu_only_paths() {
+        // The short-circuited estimates never divide by the model layer
+        // count, so the breakdown fields stay 0 instead of NaN/inf.
+        let no_vram = estimate_gpu_layers(4.0, 33, 0.0, 2048);
+        assert_eq!(no_vram.weight_per_layer_gb, 0.0);
+        assert_eq!(no_vram.kv_per_layer_gb, 0.0);
+        let no_layers = estimate_gpu_layers(4.0, 0, 8.0, 2048);
+        assert_eq!(no_layers.weight_per_layer_gb, 0.0);
+        assert_eq!(no_layers.kv_per_layer_gb, 0.0);
     }
 }

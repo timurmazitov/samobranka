@@ -175,7 +175,7 @@ fn main() -> Result<()> {
                             repeat_penalty,
                             penalty_last_n,
                         );
-                        let stop_tokens = stop_tokens.unwrap_or_else(Vec::new);
+                        let stop_tokens = stop_tokens.unwrap_or_default();
 
                         // Load model if path provided
                         if let Some(path_str) = model_path {

@@ -63,13 +63,12 @@ pub fn find_library(dir: &Path, names: &[&str]) -> Option<PathBuf> {
 /// The debug-build fallback: the staging directory of `pnpm run stage:llama`
 /// (`frontend/src-tauri/llama-runtime`), relative to this crate's manifest.
 #[cfg(debug_assertions)]
-pub fn dev_runtime_dir() -> Option<PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+pub fn dev_runtime_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("frontend")
         .join("src-tauri")
-        .join("llama-runtime");
-    Some(dir)
+        .join("llama-runtime")
 }
 
 /// Name of the runtime subdirectory probed next to the executable — the
@@ -93,9 +92,7 @@ pub fn runtime_search_dirs() -> Vec<PathBuf> {
         }
     }
     #[cfg(debug_assertions)]
-    if let Some(dev) = dev_runtime_dir() {
-        dirs.push(dev);
-    }
+    dirs.push(dev_runtime_dir());
     dirs
 }
 
