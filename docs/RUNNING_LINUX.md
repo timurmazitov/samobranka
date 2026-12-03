@@ -123,10 +123,13 @@ pnpm run stage:llama --verify   # проверка целостности staged
 ```
 
 Это раскладывает `libllama.so.1`, `libggml.so.1`, `libggml-base.so.1`, модуль
-Vulkan (`libggml-vulkan.so`), per-ISA CPU-модули, CLI-бинарники и лицензии
-плоско в gitignored `frontend/src-tauri/llama-runtime/`. В debug-сборке
-sidecar сам находит этот каталог (compile-time fallback) — дополнительных
-действий не нужно.
+Vulkan (`libggml-vulkan.so`), per-ISA CPU-модули и лицензии плоско в gitignored
+`frontend/src-tauri/llama-runtime/`. Полный официальный архив скачивается и
+хэш-проверяется целиком, но после распаковки прунинг вырезает всё, что sidecar
+не загружает, — CLI-бинарники, их `*-impl.so`, `libllama-common`, `libmtmd` и
+`libggml-rpc` (тикет 12); реестр ggml-бэкендов от этого не страдает (CPU и
+Vulkan-модули остаются). В debug-сборке sidecar сам находит этот каталог
+(compile-time fallback) — дополнительных действий не нужно.
 
 Порядок разрешения рантайма (`llama-helper/src/runtime.rs`):
 `LLAMA_RUNTIME_PATH` (битое значение — жёсткая ошибка с именем переменной) →

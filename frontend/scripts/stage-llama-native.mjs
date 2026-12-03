@@ -24,12 +24,22 @@
  *     flat in the staging directory.
  *   - The win .zip is FLAT (files at the archive root) — stripping a
  *     component there would delete the file names, so no strip is applied.
- *   - The full module set is kept: libllama*, libggml*, every per-ISA
- *     libggml-cpu-* module, the lane's GPU module (libggml-vulkan /
- *     ggml-vulkan.dll / libggml-metal), the impl libraries and the CLI
- *     binaries. Binaries are kept deliberately (same "keep everything"
- *     policy as the transcribe.cpp staging): llama-completion --version is
- *     the documented smoke check for the staged runtime.
+ *   - Only the modules the sidecar actually loads are kept (ticket 12):
+ *     libllama / ggml / ggml-base (all naming variants), every per-ISA
+ *     libggml-cpu-* / ggml-cpu-*.dll module, the lane's GPU module
+ *     (libggml-vulkan / ggml-vulkan.dll / libggml-metal, plus libggml-blas on
+ *     macOS), the OpenMP runtime (libomp.dll on win) and the licenses. The
+ *     post-extract pruneStagedDirectory() step removes everything else — the
+ *     CLI binaries (llama-cli/llama-server/llama-completion/... and their
+ *     *-impl libraries), llama-common, mtmd (vision) and ggml-rpc — none of
+ *     which the FFI layer loads. See shouldKeepStagedFile() for the allowlist.
+ *     The full official archive is still downloaded and SHA-256-pinned; only
+ *     the extracted tree is pruned, so the staged catalog carries 28.3-37.1
+ *     MB less per lane (uncompressed, measured: win 37.1, linux x64 30.8,
+ *     linux arm64 28.3, macos 29.9 MB — ticket 12 Answer table). Staged-
+ *     runtime sanity is the gated black-box smoke
+ *     llama-helper/tests/protocol_smoke.rs (ping/prepare/generate/fallback),
+ *     not the removed llama-completion --version.
  *   - License: a single flat LICENSE file at the archive root (there is no
  *     licenses/ directory). Exception: the win .zip ships no MIT LICENSE at
  *     all, only LICENSE-LLVM-OpenMP — this script sources the MIT text
@@ -38,8 +48,8 @@
  *
  * Linux host dependencies (ticket 01): libgomp1 is required; libvulkan1 +
  * GPU ICD only for the Vulkan path (without it the runtime silently falls
- * back to CPU). libllama-common (used by the CLI binaries, not by the FFI
- * lib) additionally needs libssl.so.3/libcrypto.so.3 (openssl 3).
+ * back to CPU). libssl.so.3/libcrypto.so.3 (openssl 3) were only needed by
+ * libllama-common — the CLI-only dependency is gone with the ticket-12 prune.
  *
  * Upgrading llama.cpp: bump LLAMA_CPP_VERSION, LLAMA_CPP_TAG and every
  * lane's sha256 in one coordinated change (digests come from the `digest`
@@ -134,11 +144,12 @@ export function tarArgsFor(archiveName, destDir) {
 }
 
 // Sentinel files that must exist for the staging directory to count as
-// complete. Pinned to the actual b12774 archive listings. Extraction keeps
-// the FULL module set (all per-ISA libggml-cpu-* modules, impl libraries,
-// every CLI binary); this list is only the completeness check. Note: the
-// win .zip ships no MIT LICENSE (only LICENSE-LLVM-OpenMP) — upstream
-// packaging quirk, see the script header.
+// complete AFTER the ticket-12 prune (see shouldKeepStagedFile). Pinned to
+// the actual b12774 archive listings: the FFI core the sidecar loads, the
+// lane's GPU module, one representative CPU module and the licenses. The CLI
+// binaries, *-impl libraries, llama-common, mtmd and ggml-rpc are pruned and
+// deliberately NOT required. Note: the win .zip ships no MIT LICENSE (only
+// LICENSE-LLVM-OpenMP) — upstream packaging quirk, see the script header.
 const REQUIRED_FILES = {
   'ubuntu-vulkan-x64': [
     'libllama.so.1',
@@ -146,7 +157,6 @@ const REQUIRED_FILES = {
     'libggml-base.so.1',
     'libggml-vulkan.so',
     'libggml-cpu-x64.so',
-    'llama-completion',
     'LICENSE',
   ],
   'ubuntu-vulkan-arm64': [
@@ -155,19 +165,20 @@ const REQUIRED_FILES = {
     'libggml-base.so.1',
     'libggml-vulkan.so',
     'libggml-cpu-armv8.0_1.so',
-    'llama-completion',
     'LICENSE',
   ],
-  // Includes LICENSE: upstream ships none for this lane, so the staging path
-  // sources it via installMitLicense() — completeness (isStagedComplete/
-  // verify) treats it as mandatory either way.
+  // Includes libomp.dll (the LLVM OpenMP runtime the ggml CPU modules load)
+  // and LICENSE: upstream ships no MIT LICENSE for this lane (only
+  // LICENSE-LLVM-OpenMP), so the staging path sources it via
+  // installMitLicense() — completeness (isStagedComplete/verify) treats both
+  // as mandatory either way.
   'win-vulkan-x64': [
     'llama.dll',
     'ggml.dll',
     'ggml-base.dll',
     'ggml-vulkan.dll',
     'ggml-cpu-x64.dll',
-    'llama-completion.exe',
+    'libomp.dll',
     'LICENSE-LLVM-OpenMP',
     'LICENSE',
   ],
@@ -177,7 +188,6 @@ const REQUIRED_FILES = {
     'libggml-base.dylib',
     'libggml-metal.dylib',
     'libggml-cpu.dylib',
-    'llama-completion',
     'LICENSE',
   ],
 };
@@ -189,6 +199,107 @@ export function requiredFilesFor(lane) {
     throw new Error(`No required-file list for unknown lane: ${lane}`);
   }
   return [...files];
+}
+
+// ---------------------------------------------------------------------------
+// Ticket 12 — the prune filter.
+//
+// The official archives ship the FULL llama.cpp module set, but the
+// llama-helper sidecar (llama-helper/src/ffi.rs, runtime.rs) dlopens only:
+//   - the FFI core: libllama, libggml, libggml-base (all naming variants,
+//     including the SONAME chains libllama.so.1 / libllama.so.1.1.0 etc.);
+//   - every ggml backend module the registry may load: all per-ISA
+//     ggml-cpu-* modules (the macos lane spells it plain ggml-cpu) and the
+//     lane's GPU modules — Vulkan on win/linux, Metal + BLAS on macOS;
+//   - libomp.dll on the win lane (the OpenMP runtime the CPU modules
+//     import), plus the license files.
+// Everything else is dead weight for the installer: the CLI executables,
+// their *-impl libraries, llama-common (CLI-only), mtmd (vision) and
+// ggml-rpc (the application never uses the RPC backend; its absence just
+// means no RPC device registers). The predicate below is an ALLOWLIST: only
+// stems in the protected sets survive, so a fnmatch-style glob overlap can
+// never drop a ggml backend module — and ggml-rpc is deliberately absent
+// from the protected set even though it is a ggml module.
+// ---------------------------------------------------------------------------
+
+/**
+ * The file stem with the lane's library extension and any version segments
+ * stripped, or null when `name` is not a library for this lane. The naming
+ * differs per OS and must cover every variant runtime.rs/ffi.rs resolve:
+ *   - win:    `llama.dll`, `ggml-cpu-x64.dll` → `llama`, `ggml-cpu-x64`
+ *   - macos:  `libllama.1.1.0.dylib`, `libggml-base.dylib` → version sits
+ *             BEFORE the extension → `libllama`, `libggml-base`
+ *   - linux:  `libllama.so.1`, `libllama.so.1.1.0`, `libggml-base.so.1` →
+ *             version sits AFTER the `.so` → `libllama`, `libggml-base`
+ * CLI executables (llama-completion, llama-cli, …) carry none of these
+ * extensions, so they return null and are never kept.
+ */
+export function stagedFileStem(name, lane) {
+  if (lane.startsWith('win-')) {
+    return name.endsWith('.dll') ? name.slice(0, -'.dll'.length) : null;
+  }
+  if (lane.startsWith('macos')) {
+    if (!name.endsWith('.dylib')) return null;
+    return name.slice(0, -'.dylib'.length).replace(/(\.\d+)+$/, '');
+  }
+  const match = /^(.*?)\.so(?:\.\d+)*$/.exec(name);
+  return match ? match[1] : null;
+}
+
+/** The FFI core stems ffi.rs resolves through runtime.rs preload_order. */
+const CORE_LIBRARY_STEMS = new Set(['llama', 'ggml', 'ggml-base']);
+
+/**
+ * The ggml backend module stems `ggml_backend_load_all_from_path` loads and
+ * that must therefore survive (their absence = a silent CPU/GPU registry
+ * loss). ggml-rpc is NOT protected: the app never uses the RPC backend.
+ */
+function isGgmlBackendModuleStem(stem, lane) {
+  if (stem.startsWith('ggml-cpu')) return true;
+  if (lane.startsWith('macos')) return stem === 'ggml-metal' || stem === 'ggml-blas';
+  return stem === 'ggml-vulkan';
+}
+
+/** Non-library names that always survive the prune. */
+const ALWAYS_KEEP_NAMES = new Set(['LICENSE', 'LICENSE-LLVM-OpenMP', STAMP_FILE]);
+
+/** True when `name` must survive the ticket-12 prune in `lane`. */
+export function shouldKeepStagedFile(name, lane) {
+  if (ALWAYS_KEEP_NAMES.has(name)) return true;
+  // libomp.dll is not a ggml module but the CPU modules import it.
+  if (lane.startsWith('win-') && name === 'libomp.dll') return true;
+  const stem = stagedFileStem(name, lane);
+  if (stem === null) return false;
+  // Archives name libraries `libggml-…` on unix and `ggml-…` on win;
+  // normalize so both spellings hit the same protected stem set.
+  const bare = stem.startsWith('lib') ? stem.slice(3) : stem;
+  return CORE_LIBRARY_STEMS.has(bare) || isGgmlBackendModuleStem(bare, lane);
+}
+
+/** Partition a staged directory listing into {keep, prune} for a lane. */
+export function partitionStagedFiles(names, lane) {
+  const keep = [];
+  const prune = [];
+  for (const name of names) {
+    (shouldKeepStagedFile(name, lane) ? keep : prune).push(name);
+  }
+  return { keep, prune };
+}
+
+/**
+ * Post-extract cleanup (ticket 12): remove every file in the staging
+ * directory the sidecar never loads. Returns the pruned names; idempotent
+ * (a second run prunes nothing). The full archive is still downloaded and
+ * SHA-256-verified — only the extracted tree is pruned.
+ */
+export function pruneStagedDirectory(dir, lane) {
+  const { prune } = partitionStagedFiles(fs.readdirSync(dir), lane);
+  for (const name of prune) {
+    // recursive:true — pruneStagedDirectory runs right after tar extraction,
+    // so a stray subdirectory must not crash the staging path.
+    fs.rmSync(path.join(dir, name), { force: true, recursive: true });
+  }
+  return prune;
 }
 
 /** Streaming SHA-256 of a file, hex-encoded. */
@@ -398,6 +509,15 @@ export async function stage() {
   const dir = stagingDir();
 
   if (isStagedComplete(dir, lane)) {
+    // Self-heal catalogs staged before the ticket-12 prune: the stamp cannot
+    // tell a full catalog from a pruned one (both carry every sentinel), so
+    // re-run the idempotent cleanup before declaring the dir complete.
+    const leftover = pruneStagedDirectory(dir, lane);
+    if (leftover.length > 0) {
+      console.log(
+        `Pruned ${leftover.length} files a pre-ticket-12 staging left behind (${lane}).`
+      );
+    }
     console.log(
       `llama.cpp ${LLAMA_CPP_VERSION} (${LLAMA_CPP_TAG}, ${lane}) already staged at ${dir} — skipping.`
     );
@@ -420,6 +540,13 @@ export async function stage() {
       const licenseSha = await installMitLicense(licenseFile, dir);
       console.log(`MIT LICENSE staged (SHA-256 verified: ${licenseSha})`);
     }
+    // Ticket 12: drop everything the sidecar never loads (CLI binaries,
+    // *-impl libraries, llama-common, mtmd, ggml-rpc) so the installer
+    // carries only the modules ffi.rs/runtime.rs actually dlopen.
+    const pruned = pruneStagedDirectory(dir, lane);
+    console.log(
+      `Pruned ${pruned.length} unneeded files from the staged runtime (${lane}).`
+    );
     writeStamp(dir, lane, actual);
     console.log(`Staged to ${dir}`);
   } finally {
