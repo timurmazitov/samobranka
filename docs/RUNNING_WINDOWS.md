@@ -226,8 +226,12 @@ Get-ChildItem frontend\src-tauri\llama-runtime
 # ggml-vulkan.dll (GPU-модуль)
 # ggml-cpu-*.dll (per-ISA CPU-модули: x64, haswell, skylakex, zen4, ...)
 # libomp.dll (LLVM OpenMP — идёт в архиве, внешний OpenMP не нужен)
-# llama-completion.exe и прочие CLI (сознательно сохраняются)
 # LICENSE-LLVM-OpenMP
+# CLI-бинарники (llama-cli.exe, llama-server.exe, llama-completion.exe …),
+# их *-impl.dll, llama-common.dll, mtmd.dll и ggml-rpc.dll из архива
+# вырезаются прунингом (тикет 12): sidecar их не загружает, а их отсутствие
+# не влияет на реестр ggml-бэкендов (CPU + Vulkan регистрируются из ядра).
+# Полный смоук рантайма — gated cargo-тест protocol_smoke, а не CLI.
 ```
 
 Повторный запуск пропускается по штамп-файлу; проверка целостности —
