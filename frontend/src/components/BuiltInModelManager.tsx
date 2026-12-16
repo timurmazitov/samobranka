@@ -10,6 +10,7 @@ import { Download, RefreshCw, BadgeAlert, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { formatSummaryModelSizeLabelFromMb } from '@/lib/onboarding-summary-model';
+import { modelDescription } from '@/lib/builtin-ai';
 
 interface ModelInfo {
   name: string;
@@ -437,7 +438,7 @@ export function BuiltInModelManager({
               </div>
               <div className="text-sm text-muted-foreground">
                 {model.description && (
-                  <p className="mb-1">{model.description}</p>
+                  <p className="mb-1">{modelDescription(model.name, model.description)}</p>
                 )}
                 {(isError || isCorrupted) && (
                   <p className="mb-1 text-xs text-destructive dark:text-red-400">

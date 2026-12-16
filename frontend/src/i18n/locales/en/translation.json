@@ -698,7 +698,13 @@
       "corruptedHint": "File is corrupted. Retry download or delete.",
       "genericError": "An error occurred",
       "tokens_one": "{{count}} token",
-      "tokens_other": "{{count}} tokens"
+      "tokens_other": "{{count}} tokens",
+      "descriptions": {
+        "qwen3-5-2b": "Balanced Qwen 3.5 model for built-in summaries. Higher quality with modest local requirements.",
+        "qwen3-5-4b": "High-quality Qwen 3.5 model for built-in summaries. Best local Qwen option in the current lineup.",
+        "gemma3-4b": "Balanced model. Great quality/speed trade-off. Requires ~3.5GB RAM.",
+        "gemma3-1b": "Fastest model. Runs on any hardware with ~1GB RAM. Good for quick summaries."
+      }
     },
     "download": {
       "finalizing": "Finalizing...",

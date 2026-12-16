@@ -1,4 +1,6 @@
 // Types for Built-in AI (Summary Models) integration
+import i18n from '@/i18n';
+
 export interface BuiltInModelInfo {
   name: string;
   display_name: string;
@@ -62,6 +64,31 @@ export function getStatusLabel(status: BuiltInModelStatus): string {
 
 // Tauri command wrappers for Built-in AI backend
 import { invoke } from '@tauri-apps/api/core';
+
+/**
+ * Model names contain `:` and `.` (`qwen3.5:2b`), which are i18next's
+ * nsSeparator and keySeparator, so a key built from the raw name would never
+ * resolve. Replace both with a dash: `qwen3.5:2b` → `qwen3-5-2b`. Shared with
+ * the catalog guard test so the resolve helper and the guard can never
+ * disagree about the key.
+ */
+export function sanitizeModelNameForKey(modelName: string): string {
+  return modelName.replace(/[:.]/g, '-');
+}
+
+/**
+ * Card description, resolved from the interface catalog
+ * (`models.builtIn.descriptions.<sanitized-name>`, builtin-ai-description-i18n
+ * spec), mirroring the `modelDescription()` helpers of transcribe.cpp and
+ * audio.cpp. `fallback` is the Rust catalog's English prose
+ * (`summary/summary_engine/models.rs`), shown for a model whose keys have not
+ * landed yet.
+ */
+export function modelDescription(modelName: string, fallback: string): string {
+  const key = `models.builtIn.descriptions.${sanitizeModelNameForKey(modelName)}`;
+  const resolved = i18n.t(key, { defaultValue: fallback });
+  return resolved === key ? fallback : resolved;
+}
 
 export class BuiltInAIAPI {
   static async listModels(): Promise<BuiltInModelInfo[]> {
