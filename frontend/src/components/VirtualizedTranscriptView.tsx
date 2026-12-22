@@ -33,6 +33,7 @@ import '@/i18n';
 import { normalizeTranscriptText } from '@/lib/transcript-format';
 import type { Match } from '@/hooks/meeting-details/useFindReplace';
 import { useMeetingAudioControls } from './MeetingDetails/meeting-audio-controls';
+import { useMeetingAudioFollow } from '@/hooks/useMeetingAudioFollow';
 
 /** Presentational slice of a find match for one row, memo-stable per list. */
 interface HighlightRange {
@@ -267,6 +268,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
     onExitSelection,
     highlights,
     activeMatch,
+    isActive,
 }: {
     id: string;
     /** Recording-relative start in seconds; undefined = no timecode (plain text). */
@@ -331,6 +333,13 @@ const TranscriptSegment = memo(function TranscriptSegment({
      * active flag) so ↑/↓ re-renders only the two rows it moves between.
      */
     activeMatch?: Match | null;
+    /**
+     * Whether the meeting audio player is sounding THIS row now (ticket 04).
+     * Derived by the list once per segment crossing — never per time tick —
+     * and passed as a plain boolean, so memoized rows re-render only for the
+     * two rows the highlight moves between (the `activeMatch` pattern).
+     */
+    isActive?: boolean;
 }) {
     const { t } = useTranslation();
 
@@ -595,8 +604,15 @@ const TranscriptSegment = memo(function TranscriptSegment({
     };
 
     return (
-        <div id={`segment-${id}`} className="mb-3" data-audio-end-time={endTime}>
-            <div className="group flex items-start gap-2 rounded-md transition-colors hover:bg-accent dark:hover:bg-accent">
+        <div id={`segment-${id}`} className="mb-3" data-audio-end-time={endTime} data-audio-active={isActive ? 'true' : undefined}>
+            <div
+                className={`group flex items-start gap-2 rounded-md transition-colors hover:bg-accent dark:hover:bg-accent${
+                    // The sounding row (ticket 04): a primary-tinted fill, the
+                    // repo's selection tint (Sidebar's active row), distinct
+                    // from the hover accent in BOTH themes.
+                    isActive ? ' bg-primary/15 dark:bg-primary/25' : ''
+                }`}
+            >
                 {canSelect && (
                     <input
                         type="checkbox"
@@ -875,6 +891,21 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         disableAutoScroll,
     });
 
+    // Meeting audio player follow (ticket 04): the sounding segment is
+    // derived from out-of-React position publishes, so time ticks never
+    // re-render this list — only a segment crossing does, and only the two
+    // rows the highlight moves between re-render (the row is memoized).
+    // Outside the meeting panel (live page) the controls are null and the
+    // whole mechanism is inert.
+    const audioControls = useMeetingAudioControls();
+    const useVirtualization = segments.length >= VIRTUALIZATION_THRESHOLD;
+    const { activeSegmentId, pauseFollow } = useMeetingAudioFollow({
+        controls: audioControls,
+        segments,
+        virtualizer,
+        useVirtualization,
+    });
+
     // Streaming text effect hook (typewriter animation for new transcripts)
     const { streamingSegmentId, getDisplayText } = useTranscriptStreaming(
         segments,
@@ -984,11 +1015,30 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         return () => scrollElement.removeEventListener('scroll', handleScroll);
     }, [onLoadMore, hasMore, isLoadingMore, isRecording]);
 
-    // Use simple rendering for small lists, virtualization for large lists
-    const useVirtualization = segments.length >= VIRTUALIZATION_THRESHOLD;
-
+    // Content renders below; `useVirtualization` (declared with the follow
+    // hook) picks the branch: simple rendering for small lists (better
+    // animations), virtualization for large ones.
     return (
-        <div ref={scrollRef} className="flex flex-col h-full overflow-y-auto px-4 py-2">
+        <div
+            ref={scrollRef}
+            className="flex flex-col h-full overflow-y-auto px-4 py-2"
+            // A manual scroll gesture pauses the audio follow (ticket 04,
+            // spec story 14): wheel covers mouse/trackpad scroll, touchStart
+            // covers touch dragging. A plain click must NOT pause it, so the
+            // pointer path only counts a press on the container itself — the
+            // scrollbar renders inside the container, so dragging it targets
+            // the container directly, while pressing a row targets a
+            // descendant. Passive listeners; the handlers never prevent.
+            onWheel={audioControls ? pauseFollow : undefined}
+            onTouchStart={audioControls ? pauseFollow : undefined}
+            onPointerDown={
+              audioControls
+                ? event => {
+                    if (event.target === event.currentTarget) pauseFollow();
+                  }
+                : undefined
+            }
+        >
             {/* Selection-mode action bar: «Удалить (N)» with the live counter.
                 Single delete's gates close the whole mode, bar included. */}
             {canBulkDelete && (
@@ -1141,6 +1191,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         activeMatch={activeTranscriptMatch?.segmentId === segment.id
                                             ? activeTranscriptMatch
                                             : null}
+                                        isActive={activeSegmentId === segment.id}
                                     />
                                 </div>
                             );
@@ -1218,6 +1269,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         activeMatch={activeTranscriptMatch?.segmentId === segment.id
                                             ? activeTranscriptMatch
                                             : null}
+                                        isActive={activeSegmentId === segment.id}
                                     />
                                 </motion.div>
                             );

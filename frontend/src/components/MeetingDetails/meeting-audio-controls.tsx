@@ -18,15 +18,22 @@ import type { ReactNode } from 'react';
  * Rows never see the hook's time state: the published value carries the
  * stable callback identity and the one-time `hasAudio` flip only, so the
  * virtualized list does not re-render on player time ticks (spec
- * .scratch/meeting-audio-player, tick rule). Outside a meeting transcript
- * panel — the live recording page — the context is null and rows keep their
- * inert plain-text timestamps.
+ * .scratch/meeting-audio-player, tick rule). The ticket-04 follow consumes
+ * the position through `subscribeTime`/`subscribeActivity` instead — raw
+ * publishes outside React, delivered at most once per listener per publish —
+ * so a tick re-renders nothing until the derived active segment actually
+ * changes. Outside a meeting transcript panel — the live recording page —
+ * the context is null and rows keep their inert plain-text timestamps.
  */
 
 /**
  * What a transcript row needs from the meeting audio player: the stable
- * seek-and-play callback (ticket 03's timestamp click) and the resolve gate
- * (`hasAudio`) so a row never advertises a click that goes nowhere.
+ * seek-and-play callback (ticket 03's timestamp click), the resolve gate
+ * (`hasAudio`) so a row never advertises a click that goes nowhere, and the
+ * ticket-04 position channels: `subscribeTime` delivers every playback
+ * position (ticks and seeks) for the list to derive the active segment, and
+ * `subscribeActivity` delivers play/seek moments, on which the list resumes
+ * its follow-scroll after a manual-scroll pause.
  */
 export interface MeetingAudioControls {
   /** Whether the meeting's audio resolved; false until the panel knows. */
@@ -36,6 +43,10 @@ export interface MeetingAudioControls {
    * continues to the end of the recording (spec story 11).
    */
   seekTo: (seconds: number) => void;
+  /** Raw playback positions (every `timeupdate` and immediate seek). */
+  subscribeTime: (listener: (seconds: number) => void) => () => void;
+  /** Player activities: a play that starts playback, and every seek. */
+  subscribeActivity: (listener: () => void) => () => void;
 }
 
 // The setter half is kept out of the consumer surface: rows read only the

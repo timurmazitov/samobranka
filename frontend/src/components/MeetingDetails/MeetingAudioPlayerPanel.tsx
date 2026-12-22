@@ -83,12 +83,19 @@ export function MeetingAudioPlayerPanel({
   // The row timestamps seek this very element (ticket 03): the controls the
   // rows read through the transcript panel's outlet are memoized from the
   // hook's stable `seekTo` and flip once when the audio resolves — never on
-  // time ticks (spec tick rule; see meeting-audio-controls.tsx). Published
+  // time ticks (spec tick rule; see meeting-audio-controls.tsx). The
+  // ticket-04 subscriptions join the same stable bundle: the list consumes
+  // raw positions outside React, so ticks stay out of every render. Published
   // before the early returns: a row click follows the same visibility the
   // panel has, and publishing is an effect, so it must not skip a render.
   const controls = useMemo(
-    () => ({ hasAudio: player.hasAudio, seekTo: player.seekTo }),
-    [player.hasAudio, player.seekTo],
+    () => ({
+      hasAudio: player.hasAudio,
+      seekTo: player.seekTo,
+      subscribeTime: player.subscribeTime,
+      subscribeActivity: player.subscribeActivity,
+    }),
+    [player.hasAudio, player.seekTo, player.subscribeTime, player.subscribeActivity],
   );
   usePublishMeetingAudioControls(controls);
 
