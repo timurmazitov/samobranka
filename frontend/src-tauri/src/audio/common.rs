@@ -112,6 +112,21 @@ pub(crate) fn find_audio_file(folder: &Path) -> Option<std::path::PathBuf> {
     })
 }
 
+/// Resolve the meeting's audio file for playback (meeting audio player,
+/// ticket 01). Same shared lookup as retranscription and diarization, so the
+/// player never disagrees with those paths about what counts as the recording
+/// (known names first, then a fallback scan over supported extensions).
+///
+/// Returns `None` when the folder holds no audio file or is unreadable: the
+/// frontend then hides the player panel instead of showing a dead control.
+/// Errors stay silent by design — this is a visibility probe, not an action;
+/// a folder the user cannot open simply has no playable audio.
+#[tauri::command]
+pub fn get_meeting_audio_path_command(folder_path: String) -> Option<String> {
+    find_audio_file(Path::new(&folder_path))
+        .map(|path| path.to_string_lossy().to_string())
+}
+
 /// Create transcript segments from transcription results.
 /// Each tuple is (text, start_ms, end_ms) from VAD timestamps.
 pub(crate) fn create_transcript_segments(
@@ -352,6 +367,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(find_audio_file(dir.path()).is_none());
         assert!(find_audio_file(Path::new("/nonexistent/path/12345")).is_none());
+    }
+
+    #[test]
+    fn get_meeting_audio_path_command_resolves_the_shared_lookup_result() {
+        // The player command must agree with retranscription/diarization:
+        // known names and fallback-scan (legacy/imported) names both resolve
+        // to the file's full path, and an empty or unreadable folder is None.
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_string_lossy().to_string();
+        assert_eq!(get_meeting_audio_path_command(folder.clone()), None);
+
+        // Current recording name.
+        std::fs::write(dir.path().join("audio.mp4"), b"fake").unwrap();
+        assert_eq!(
+            get_meeting_audio_path_command(folder.clone()).as_deref(),
+            Some(dir.path().join("audio.mp4").to_string_lossy().as_ref())
+        );
+
+        // Legacy/imported name only reachable through the fallback scan.
+        std::fs::remove_file(dir.path().join("audio.mp4")).unwrap();
+        std::fs::write(dir.path().join("встреча.ogg"), b"fake").unwrap();
+        assert_eq!(
+            get_meeting_audio_path_command(folder).as_deref(),
+            Some(dir.path().join("встреча.ogg").to_string_lossy().as_ref())
+        );
+
+        // Unreadable folder: None, not a panic (same as find_audio_file).
+        assert_eq!(
+            get_meeting_audio_path_command("/nonexistent/path/12345".to_string()),
+            None
+        );
     }
 
     #[test]

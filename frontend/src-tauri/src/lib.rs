@@ -895,6 +895,9 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            // Meeting audio player (ticket 01): resolve the meeting's audio
+            // file through the shared lookup for asset-protocol playback.
+            audio::common::get_meeting_audio_path_command,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,

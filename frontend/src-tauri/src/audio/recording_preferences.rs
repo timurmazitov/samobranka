@@ -230,6 +230,14 @@ async fn normalize_legacy_preferences(prefs: &mut RecordingPreferences) {
 }
 
 /// Get the default recordings folder based on platform
+///
+/// Asset-protocol note: `app.security.assetProtocol.scope` in tauri.conf.json
+/// covers only these platform-default `samobranka-recordings` folders, which
+/// is sufficient while no custom recordings folder is user-selectable (the
+/// meeting-audio-player spec's assumption; `select_recording_folder` below is
+/// an unimplemented stub). If a custom folder becomes selectable, the asset
+/// scope cannot follow it — move the player to a custom URI scheme instead
+/// (.scratch/meeting-audio-player/spec.md, Implementation Decisions).
 pub fn get_default_recordings_folder() -> PathBuf {
     #[cfg(target_os = "windows")]
     {

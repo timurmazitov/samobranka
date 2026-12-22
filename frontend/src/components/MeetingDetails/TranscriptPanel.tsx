@@ -4,6 +4,9 @@ import { MeetingSpeaker, Transcript, TranscriptSegmentData } from '@/types';
 import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
+import { MeetingAudioPlayerPanel } from './MeetingAudioPlayerPanel';
+import { MeetingAudioControlsOutlet } from './meeting-audio-controls';
+import type { MeetingAudioPlayerOverrides } from '@/hooks/useMeetingAudioPlayer';
 import { usePanelToolbar } from './panel-toolbar';
 import type { Match } from '@/hooks/meeting-details/useFindReplace';
 import { useMemo } from 'react';
@@ -73,6 +76,12 @@ interface TranscriptPanelProps {
   findOpen?: boolean;
   findMatches?: Match[];
   findActiveIndex?: number;
+
+  // Meeting audio player (tickets 01/05) seams as one optional bundle,
+  // forwarded to the floating panel so component tests inject fakes for the
+  // resolve command, the media element, the asset-URL conversion, and the
+  // app-memory rate store (no Tauri internals needed in tests).
+  playerOverrides?: MeetingAudioPlayerOverrides;
 }
 
 export function TranscriptPanel({
@@ -114,6 +123,7 @@ export function TranscriptPanel({
   findOpen,
   findMatches,
   findActiveIndex,
+  playerOverrides,
 }: TranscriptPanelProps) {
   // Convert transcripts to segments if pagination is not used but we want virtualization
   const convertedSegments = useMemo(() => {
@@ -123,7 +133,7 @@ export function TranscriptPanel({
     // Convert transcripts to segments for virtualization
     return transcripts.map(t => ({
       id: t.id,
-      timestamp: t.audio_start_time ?? 0,
+      timestamp: t.audio_start_time,
       endTime: t.audio_end_time,
       text: t.text,
       confidence: t.confidence,
@@ -155,7 +165,8 @@ export function TranscriptPanel({
   const toolbarInBar = usePanelToolbar(toolbar);
 
   return (
-    <div className="flex h-full min-w-0 w-full bg-card flex-col relative @container">
+    <MeetingAudioControlsOutlet>
+      <div className="flex h-full min-w-0 w-full bg-card flex-col relative @container">
       {/* Title area — locally only when no split view captured the buttons */}
       {!toolbarInBar && (
         <div className="p-4 border-b border-border">
@@ -164,7 +175,18 @@ export function TranscriptPanel({
       )}
 
       {/* Transcript content - use virtualized view for better performance */}
-      <div className="flex-1 overflow-hidden pb-4">
+      <div className="relative flex-1 overflow-hidden pb-4">
+        {/* Floating audio player (ticket 01): pinned to the bottom of the
+            scrollable area — over the transcript text, above the prompt
+            field — with a translucent blurred background so the text under
+            it stays readable. Hidden for live recording and whenever the
+            meeting has no audio file (the hook owns the latter). */}
+        {!isRecording && (
+          <MeetingAudioPlayerPanel
+            folderPath={meetingFolderPath}
+            playerOverrides={playerOverrides}
+          />
+        )}
         <VirtualizedTranscriptView
           segments={convertedSegments}
           isRecording={isRecording}
@@ -214,6 +236,7 @@ export function TranscriptPanel({
           />
         </div>
       )}
-    </div>
+      </div>
+    </MeetingAudioControlsOutlet>
   );
 }

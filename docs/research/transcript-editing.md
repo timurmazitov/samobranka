@@ -334,7 +334,7 @@ DB-id.
    строки в режиме правки.
 4. **Тайминги и спикер сохраняются.** `UPDATE` меняет только `transcript`
    (`audio_start_time/audio_end_time/duration/speaker` остаются), воспроизведение по
-   строке (`AudioPlayer`, `hooks/useAudioPlayer.ts`) и синхронизация не ломаются.
+   строке (`MeetingAudioPlayerPanel`, `hooks/useMeetingAudioPlayer.ts`) и синхронизация не ломаются.
    Разбиение/слияние строк (правки, меняющие границы) вне скоупа — при них тайминги
    некуда сохранить.
 5. **`cleanStopWords` для показа.** Редактор должен редактировать хранимый `text`, а не
