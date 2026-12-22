@@ -24,6 +24,9 @@ type Request = {
 /** Records calls and event subscriptions; tests drive play/pause by hand. */
 class FakeMediaElement implements MeetingAudioMediaElement {
   src = '';
+  // 0 is impossible on a real element: every assignment the hook makes
+  // (initial rate included) becomes observable.
+  playbackRate = 0;
   calls: string[] = [];
   private listeners = new Map<string, Array<() => void>>();
 
@@ -72,8 +75,22 @@ const toAssetUrl = (filePath: string) => `asset://localhost${filePath}`;
 let state: ReturnType<typeof useMeetingAudioPlayer>;
 let renderer: ReactTestRenderer | undefined;
 
+// Fresh store per test: rate selection is app-memory state (no persist), so
+// each test starts from 1x; tests share one store instance across hook
+// instances to simulate the app-level singleton surviving a meeting switch.
+const { MeetingAudioPlaybackRateStore } = await import(
+  '../../src/lib/meeting-audio-playback-rate'
+);
+let rateStore: InstanceType<typeof MeetingAudioPlaybackRateStore>;
+
 function View({ folderPath }: { folderPath: string | null }) {
-  state = useMeetingAudioPlayer({ folderPath, invokeImpl, createMediaElement, toAssetUrl });
+  state = useMeetingAudioPlayer({
+    folderPath,
+    invokeImpl,
+    createMediaElement,
+    toAssetUrl,
+    playbackRateStore: rateStore,
+  });
   return (
     <output>
       {String(state.hasAudio)}:{String(state.isPlaying)}
@@ -84,6 +101,7 @@ function View({ folderPath }: { folderPath: string | null }) {
 beforeEach(() => {
   requests.length = 0;
   created.length = 0;
+  rateStore = new MeetingAudioPlaybackRateStore();
   invokeImpl.mockClear();
   createMediaElement.mockClear();
 });
@@ -179,6 +197,66 @@ describe('meeting audio player hook', () => {
       created[0].dispatch('ended');
     });
     expect(state.isPlaying).toBe(false);
+  });
+
+  test('setting the playback rate puts it on the media element without restarting playback', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+
+    await act(async () => state.setPlaybackRate(1.5));
+    expect(created[0].playbackRate).toBe(1.5);
+    expect(state.playbackRate).toBe(1.5);
+    // The rate change rides the native playbackRate: the element is never
+    // restarted by the hook (the play/pause calls stay exactly the first play).
+    expect(created[0].calls).toEqual(['play']);
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('the hook starts at 1x and the element is born at the stored rate', async () => {
+    await show('/meetings/a');
+    expect(state.playbackRate).toBe(1);
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    expect(created[0].playbackRate).toBe(1);
+  });
+
+  test('the selected rate survives a meeting switch (shared app-memory store)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.setPlaybackRate(2));
+    expect(created[0].playbackRate).toBe(2);
+
+    // Meeting switch: the panel unmounts and remounts with a new folder
+    // (page.tsx remounts the tree per meeting); the store is the same
+    // app-level instance, so the next element must open at 2x, not 1x.
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    await show('/meetings/b');
+    await resolveRequest(requests.length - 1, '/meetings/b/audio.mp4');
+
+    expect(created).toHaveLength(2);
+    expect(created[1].playbackRate).toBe(2);
+    expect(state.playbackRate).toBe(2);
+  });
+
+  test('a new store resets the rate to 1x (app restart, no persist)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.setPlaybackRate(1.5));
+
+    // "Restarting the app" is a fresh store instance — the default export
+    // pattern (diarizationPassStore) holds the singleton only in memory.
+    const restarted = new MeetingAudioPlaybackRateStore();
+    expect(restarted.getRate()).toBe(1);
+
+    // The hook on the restarted store ignores the previous session's choice.
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    rateStore = restarted;
+    await show('/meetings/a');
+    await resolveRequest(requests.length - 1, '/meetings/a/audio.mp4');
+    expect(state.playbackRate).toBe(1);
+    expect(created[1].playbackRate).toBe(1);
   });
 
   test('unmounting pauses the element (leaving the tab stops the sound)', async () => {

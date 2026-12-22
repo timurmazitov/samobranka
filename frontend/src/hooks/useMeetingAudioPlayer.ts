@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import {
+  MeetingAudioPlaybackRateStore,
+  meetingAudioPlaybackRateStore as defaultRateStore,
+} from '@/lib/meeting-audio-playback-rate';
 
 /**
- * The slice of HTMLMediaElement the ticket-01 player uses, as a seam: tests
+ * The slice of HTMLMediaElement the player tickets use, as a seam: tests
  * inject a fake (there is no HTMLMediaElement under bun test), the hook falls
- * back to a real `new Audio()` in the app. `duration`, `currentTime` and
- * `playbackRate` join this surface with the later player tickets.
+ * back to a real `new Audio()` in the app. `duration` and `currentTime` join
+ * this surface with the later player tickets; `playbackRate` is the native
+ * rate control (pitch preserved, no custom time-stretch — ticket 05).
  */
 export interface MeetingAudioMediaElement {
   src: string;
+  playbackRate: number;
   play(): Promise<void>;
   pause(): void;
   addEventListener(type: string, listener: () => void): void;
@@ -24,6 +30,12 @@ export interface UseMeetingAudioPlayerOptions {
   createMediaElement?: () => MeetingAudioMediaElement;
   /** File-path to asset-URL seam; defaults to Tauri's `convertFileSrc`. */
   toAssetUrl?: (filePath: string) => string;
+  /**
+   * App-memory rate seam (diarizationPassStore pattern); defaults to the
+   * shared singleton so every meeting's player remembers one rate, while a
+   * test constructs a fresh store to simulate an app restart.
+   */
+  playbackRateStore?: MeetingAudioPlaybackRateStore;
 }
 
 export interface MeetingAudioPlayerState {
@@ -34,6 +46,10 @@ export interface MeetingAudioPlayerState {
   pause: () => void;
   /** Start when stopped, stop when playing (the panel's single button). */
   toggle: () => void;
+  /** The remembered rate (1 | 1.5 | 2), from the shared app-memory store. */
+  playbackRate: number;
+  /** Remembers the rate and applies it to the live element immediately. */
+  setPlaybackRate: (rate: number) => void;
 }
 
 // Module-level defaults so the resolve effect does not restart on every
@@ -64,10 +80,27 @@ export function useMeetingAudioPlayer({
   invokeImpl = defaultInvoke,
   createMediaElement = defaultCreateMediaElement,
   toAssetUrl = defaultToAssetUrl,
+  playbackRateStore = defaultRateStore,
 }: UseMeetingAudioPlayerOptions): MeetingAudioPlayerState {
   const [hasAudio, setHasAudio] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const elementRef = useRef<MeetingAudioMediaElement | null>(null);
+
+  // The rate lives in the shared app-memory store (not component state): the
+  // panel remounts per meeting, so only an external store lets meeting B open
+  // at the rate chosen in meeting A. The snapshot is a stable number, so
+  // useSyncExternalStore is quiet between changes.
+  const subscribeRate = useCallback(
+    (onChange: () => void) => playbackRateStore.subscribe(onChange),
+    [playbackRateStore],
+  );
+  const readRate = useCallback(() => playbackRateStore.getRate(), [playbackRateStore]);
+  const playbackRate = useSyncExternalStore(subscribeRate, readRate, readRate);
+  // The resolve effect reads the rate through a ref so a rate change never
+  // restarts it (the element must not be rebuilt to change speed) while a
+  // newly created element still opens at the remembered rate.
+  const rateRef = useRef(playbackRate);
+  rateRef.current = playbackRate;
 
   // Resolve the audio file, then own the media element for as long as this
   // meeting's panel is mounted. One effect covers both halves so the element
@@ -96,6 +129,9 @@ export function useMeetingAudioPlayer({
 
       element = createMediaElement();
       element.src = toAssetUrl(resolved);
+      // A meeting opened after the user picked a speed starts at that speed
+      // (ticket 05); a fresh app run — fresh singleton — is 1x.
+      element.playbackRate = rateRef.current;
       element.addEventListener('play', onPlay);
       element.addEventListener('pause', onPause);
       element.addEventListener('ended', onEnded);
@@ -121,6 +157,21 @@ export function useMeetingAudioPlayer({
     void elementRef.current?.play();
   }, []);
 
+  // The remembered rate reaches the element two ways: at creation (above,
+  // for the next meeting) and here, immediately on a live element — a native
+  // playbackRate assignment takes effect mid-playback without restart
+  // (ticket 05). This also covers a rate change from any other subscriber.
+  useEffect(() => {
+    if (elementRef.current) elementRef.current.playbackRate = playbackRate;
+  }, [playbackRate]);
+
+  const setPlaybackRate = useCallback(
+    (rate: number) => {
+      playbackRateStore.setRate(rate);
+    },
+    [playbackRateStore],
+  );
+
   const pause = useCallback(() => {
     elementRef.current?.pause();
   }, []);
@@ -135,5 +186,5 @@ export function useMeetingAudioPlayer({
     }
   }, [isPlaying]);
 
-  return { hasAudio, isPlaying, play, pause, toggle };
+  return { hasAudio, isPlaying, play, pause, toggle, playbackRate, setPlaybackRate };
 }
