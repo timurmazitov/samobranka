@@ -53,6 +53,15 @@ describe('formatTranscriptTime', () => {
   test('undefined yields --:--', () => {
     expect(formatTranscriptTime(undefined)).toBe('--:--');
   });
+
+  test('padMinutes: false yields the player-row form M:SS', () => {
+    // The audio player row's `0:00 / 12:34` clock (MeetingAudioPlayerPanel);
+    // the undefined placeholder is the same as the padded form.
+    expect(formatTranscriptTime(0, { padMinutes: false })).toBe('0:00');
+    expect(formatTranscriptTime(120, { padMinutes: false })).toBe('2:00');
+    expect(formatTranscriptTime(754, { padMinutes: false })).toBe('12:34');
+    expect(formatTranscriptTime(undefined, { padMinutes: false })).toBe('--:--');
+  });
 });
 
 describe('formatTranscriptText', () => {

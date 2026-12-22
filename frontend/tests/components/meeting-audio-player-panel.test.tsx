@@ -8,8 +8,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 // panel-level `isRecording` gate), never for a meeting without an audio file
 // (the hook's resolve gate). The real TranscriptPanel is rendered with the
 // same portal/motion stand-ins as `panel-meeting-date.test.tsx`; the player
-// reaches its seams through the panel props (playerInvokeImpl,
-// createPlayerMediaElement), so no Tauri mocking is needed for the command.
+// reaches its seams through the panel's `playerOverrides` prop
+// (invokeImpl/createMediaElement/playbackRateStore), so no Tauri mocking is
+// needed for the command.
 
 const Container = ({ children }: any) => <div>{children}</div>;
 
@@ -124,7 +125,7 @@ mock.module('framer-motion', () => ({
 const originalCore = { ...(await import('@tauri-apps/api/core')) };
 const invoke = mock(async (command: string): Promise<unknown> => {
   if (command === 'api_get_meeting_speakers') return [];
-  if (command === 'get_meeting_audio_path') return null;
+  if (command === 'get_meeting_audio_path_command') return null;
   throw new Error(`Unexpected command: ${command}`);
 });
 const coreFake = () => ({
@@ -281,16 +282,34 @@ async function pressKey(key: string, target: Record<string, unknown> = { tagName
 }
 
 // Fresh app-memory rate store per render: the panel's speed group reads it
-// through the hook's `playbackRateStore` seam (forwarded as
-// `playerPlaybackRateStore`), so tests start at the 1x default and can watch
+// through the hook's `playbackRateStore` seam (inside the panel's
+// `playerOverrides`), so tests start at the 1x default and can watch
 // a click reach the media element.
 const { MeetingAudioPlaybackRateStore } = await import(
   '../../src/lib/meeting-audio-playback-rate'
 );
 
 type TranscriptProps = React.ComponentProps<typeof TranscriptPanel>;
+type PlayerOverrides = import('../../src/hooks/useMeetingAudioPlayer').MeetingAudioPlayerOverrides;
 
-function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptProps {
+// The player seams arrive through the panel's single `playerOverrides` prop;
+// these tests keep the individual names locally and merge them into the
+// bundle here, so the call sites read like the seams they exercise.
+type TestProps = Partial<TranscriptProps> & {
+  playerInvokeImpl?: PlayerOverrides['invokeImpl'];
+  createPlayerMediaElement?: PlayerOverrides['createMediaElement'];
+  playerToAssetUrl?: PlayerOverrides['toAssetUrl'];
+  playerPlaybackRateStore?: PlayerOverrides['playbackRateStore'];
+};
+
+function transcriptProps(overrides: TestProps = {}): TranscriptProps {
+  const {
+    playerInvokeImpl,
+    createPlayerMediaElement,
+    playerToAssetUrl,
+    playerPlaybackRateStore,
+    ...rest
+  } = overrides;
   return {
     transcripts: [],
     onCopyTranscript: () => {},
@@ -303,19 +322,27 @@ function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptPr
     segments: SEGMENTS,
     customPrompt: '',
     onPromptChange: () => {},
-    playerInvokeImpl: async (command, args) => {
-      if (command === 'get_meeting_audio_path' && args?.folderPath === '/meetings/a') {
-        return '/meetings/a/audio.mp4';
-      }
-      return null;
+    playerOverrides: {
+      invokeImpl:
+        playerInvokeImpl ??
+        (async (command, args) => {
+          if (command === 'get_meeting_audio_path_command' && args?.folderPath === '/meetings/a') {
+            return '/meetings/a/audio.mp4';
+          }
+          return null;
+        }),
+      createMediaElement: createPlayerMediaElement ?? (() => {
+        const element = new FakeMediaElement();
+        createdElements.push(element);
+        return element as any;
+      }),
+      toAssetUrl: playerToAssetUrl,
+      // Fresh app-memory rate store per render: the panel's speed group reads
+      // it through the hook's seam, so tests start at the 1x default and can
+      // watch a click reach the media element.
+      playbackRateStore: playerPlaybackRateStore ?? new MeetingAudioPlaybackRateStore(),
     },
-    createPlayerMediaElement: () => {
-      const element = new FakeMediaElement();
-      createdElements.push(element);
-      return element as any;
-    },
-    playerPlaybackRateStore: new MeetingAudioPlaybackRateStore(),
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -430,6 +457,10 @@ describe('meeting audio player panel time scale', () => {
     const { view } = await renderWithAudio();
 
     expect(timeText(view)).toContain('--:--');
+    // The clock form of the shared formatter (unpadded minutes): the current
+    // position starts at `0:00`, and the placeholder keeps its own `--:--`
+    // (formatTranscriptTime's undefined branch), never `00:00`.
+    expect(timeText(view)).toContain('0:00 / --:--');
     const sliders = sliderNode(view);
     expect(sliders).toHaveLength(1);
     expect(sliders[0].props['data-disabled']).toBeDefined();

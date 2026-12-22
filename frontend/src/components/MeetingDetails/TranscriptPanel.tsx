@@ -6,8 +6,7 @@ import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptVie
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { MeetingAudioPlayerPanel } from './MeetingAudioPlayerPanel';
 import { MeetingAudioControlsOutlet } from './meeting-audio-controls';
-import type { MeetingAudioMediaElement } from '@/hooks/useMeetingAudioPlayer';
-import type { MeetingAudioPlaybackRateStore } from '@/lib/meeting-audio-playback-rate';
+import type { MeetingAudioPlayerOverrides } from '@/hooks/useMeetingAudioPlayer';
 import { usePanelToolbar } from './panel-toolbar';
 import type { Match } from '@/hooks/meeting-details/useFindReplace';
 import { useMemo } from 'react';
@@ -78,14 +77,11 @@ interface TranscriptPanelProps {
   findMatches?: Match[];
   findActiveIndex?: number;
 
-  // Meeting audio player (tickets 01/05) panel seams, forwarded so component
-  // tests inject fakes for the resolve command, the media element, the
-  // asset-URL conversion, and the app-memory rate store (no Tauri internals
-  // needed in tests).
-  playerInvokeImpl?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
-  createPlayerMediaElement?: () => MeetingAudioMediaElement;
-  playerToAssetUrl?: (filePath: string) => string;
-  playerPlaybackRateStore?: MeetingAudioPlaybackRateStore;
+  // Meeting audio player (tickets 01/05) seams as one optional bundle,
+  // forwarded to the floating panel so component tests inject fakes for the
+  // resolve command, the media element, the asset-URL conversion, and the
+  // app-memory rate store (no Tauri internals needed in tests).
+  playerOverrides?: MeetingAudioPlayerOverrides;
 }
 
 export function TranscriptPanel({
@@ -127,10 +123,7 @@ export function TranscriptPanel({
   findOpen,
   findMatches,
   findActiveIndex,
-  playerInvokeImpl,
-  createPlayerMediaElement,
-  playerToAssetUrl,
-  playerPlaybackRateStore,
+  playerOverrides,
 }: TranscriptPanelProps) {
   // Convert transcripts to segments if pagination is not used but we want virtualization
   const convertedSegments = useMemo(() => {
@@ -191,10 +184,7 @@ export function TranscriptPanel({
         {!isRecording && (
           <MeetingAudioPlayerPanel
             folderPath={meetingFolderPath}
-            invokeImpl={playerInvokeImpl}
-            createMediaElement={createPlayerMediaElement}
-            toAssetUrl={playerToAssetUrl}
-            playbackRateStore={playerPlaybackRateStore}
+            playerOverrides={playerOverrides}
           />
         )}
         <VirtualizedTranscriptView

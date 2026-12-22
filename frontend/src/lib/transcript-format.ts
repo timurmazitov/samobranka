@@ -5,14 +5,25 @@ import { comparePersonNames } from '@/lib/person-sort';
 const DIARIZATION_LABEL = /^speaker_(\d+)$/;
 
 /**
- * Format recording-relative seconds as MM:SS.
+ * Format recording-relative seconds as MM:SS (`00:00`, `12:34`), or `--:--`
+ * for an absent value. The single clock formatter of the app.
+ *
+ * `padMinutes: false` produces the player-row form (`0:00`, `12:34`): the
+ * audio player's `0:00 / 12:34` clock drops the leading minute zero so the
+ * common under-an-hour case reads like a media player, not a stopwatch.
  */
-export function formatTranscriptTime(seconds: number | undefined): string {
+export function formatTranscriptTime(
+  seconds: number | undefined,
+  options: { padMinutes?: boolean } = {},
+): string {
   if (seconds === undefined) return '--:--';
   const totalSecs = Math.floor(seconds);
   const mins = Math.floor(totalSecs / 60);
   const secs = totalSecs % 60;
-  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  const minuteText = options.padMinutes === false
+    ? String(mins)
+    : mins.toString().padStart(2, '0');
+  return `${minuteText}:${secs.toString().padStart(2, '0')}`;
 }
 
 /**

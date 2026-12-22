@@ -122,7 +122,7 @@ pub(crate) fn find_audio_file(folder: &Path) -> Option<std::path::PathBuf> {
 /// Errors stay silent by design — this is a visibility probe, not an action;
 /// a folder the user cannot open simply has no playable audio.
 #[tauri::command]
-pub fn get_meeting_audio_path(folder_path: String) -> Option<String> {
+pub fn get_meeting_audio_path_command(folder_path: String) -> Option<String> {
     find_audio_file(Path::new(&folder_path))
         .map(|path| path.to_string_lossy().to_string())
 }
@@ -370,18 +370,18 @@ mod tests {
     }
 
     #[test]
-    fn get_meeting_audio_path_resolves_the_shared_lookup_result() {
+    fn get_meeting_audio_path_command_resolves_the_shared_lookup_result() {
         // The player command must agree with retranscription/diarization:
         // known names and fallback-scan (legacy/imported) names both resolve
         // to the file's full path, and an empty or unreadable folder is None.
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().to_string_lossy().to_string();
-        assert_eq!(get_meeting_audio_path(folder.clone()), None);
+        assert_eq!(get_meeting_audio_path_command(folder.clone()), None);
 
         // Current recording name.
         std::fs::write(dir.path().join("audio.mp4"), b"fake").unwrap();
         assert_eq!(
-            get_meeting_audio_path(folder.clone()).as_deref(),
+            get_meeting_audio_path_command(folder.clone()).as_deref(),
             Some(dir.path().join("audio.mp4").to_string_lossy().as_ref())
         );
 
@@ -389,13 +389,13 @@ mod tests {
         std::fs::remove_file(dir.path().join("audio.mp4")).unwrap();
         std::fs::write(dir.path().join("встреча.ogg"), b"fake").unwrap();
         assert_eq!(
-            get_meeting_audio_path(folder).as_deref(),
+            get_meeting_audio_path_command(folder).as_deref(),
             Some(dir.path().join("встреча.ogg").to_string_lossy().as_ref())
         );
 
         // Unreadable folder: None, not a panic (same as find_audio_file).
         assert_eq!(
-            get_meeting_audio_path("/nonexistent/path/12345".to_string()),
+            get_meeting_audio_path_command("/nonexistent/path/12345".to_string()),
             None
         );
     }
