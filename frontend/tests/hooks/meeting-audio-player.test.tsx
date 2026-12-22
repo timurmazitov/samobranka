@@ -3,7 +3,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 // Player hook seam (ticket 01, spec .scratch/meeting-audio-player): the hook
 // resolves the meeting's audio through `get_meeting_audio_path`, exposes the
-// asset URL on the media element it owns, and tracks play/pause. Everything
+// asset URL on the media element it owns, and tracks play/pause. Ticket 06
+// adds the failure lifecycle: a failing resolve, a media-element `error`
+// event, or a rejected `play()` flip the hook into an error state (the panel
+// shows an inline message + retry instead of controls), and `retry`
+// re-resolves the path through the command and tries to play again. Meeting
+// changes stop the previous element and start from a fresh one. Everything
 // Tauri-facing arrives through the hook's injectable seams (invokeImpl like
 // RetranscribeDialog's, createMediaElement for the missing HTMLMediaElement,
 // toAssetUrl for convertFileSrc), so this file registers NO module mocks: a
@@ -34,8 +39,11 @@ class FakeMediaElement implements MeetingAudioMediaElement {
   duration = NaN;
   private listeners = new Map<string, Array<() => void>>();
 
+  playRejects = false;
+
   play(): Promise<void> {
     this.calls.push('play');
+    if (this.playRejects) return Promise.reject(new Error('play failed'));
     this.dispatch('play');
     return Promise.resolve();
   }
@@ -97,7 +105,7 @@ function View({ folderPath }: { folderPath: string | null }) {
   });
   return (
     <output>
-      {String(state.hasAudio)}:{String(state.isPlaying)}
+      {String(state.hasAudio)}:{String(state.isPlaying)}:{String(state.error)}
     </output>
   );
 }
@@ -156,12 +164,15 @@ describe('meeting audio player hook', () => {
     expect(created).toHaveLength(0);
   });
 
-  test('a failing resolve degrades to no audio instead of a dead control', async () => {
+  test('a failing resolve surfaces the error state instead of a dead control', async () => {
+    // Ticket 06: an invoke failure is NOT silence — the panel must show an
+    // inline message with retry, so the hook reports it as `error`.
     await show('/meetings/a');
     await act(async () => {
       requests[0].reject(new Error('folder unavailable'));
     });
     expect(state.hasAudio).toBe(false);
+    expect(state.error).toBe(true);
     expect(created).toHaveLength(0);
   });
 
@@ -388,5 +399,128 @@ describe('meeting audio player hook', () => {
     expect(state.isPlaying).toBe(false);
     expect(state.currentTime).toBe(0);
     expect(state.duration).toBe(null);
+  });
+});
+
+describe('meeting audio player failure lifecycle (ticket 06)', () => {
+  test('retry re-resolves the path through the command and plays again', async () => {
+    await show('/meetings/a');
+    await act(async () => {
+      requests[0].reject(new Error('folder unavailable'));
+    });
+    expect(state.error).toBe(true);
+
+    await act(async () => {
+      state.retry();
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].command).toBe('get_meeting_audio_path');
+    expect(requests[1].args).toEqual({ folderPath: '/meetings/a' });
+
+    await resolveRequest(1, '/meetings/a/audio.mp4');
+    expect(state.error).toBe(false);
+    expect(state.hasAudio).toBe(true);
+    expect(created).toHaveLength(1);
+    // Retry attempts to play again, not just to resolve.
+    expect(created[0].calls).toEqual(['play']);
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('a media element error flips playing to the error state', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    expect(state.isPlaying).toBe(true);
+
+    // Decode error / file vanished mid-playback: the element reports `error`.
+    await act(async () => {
+      created[0].dispatch('error');
+    });
+    expect(state.error).toBe(true);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('a rejected play flips the state to error', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    created[0].playRejects = true;
+
+    await act(async () => {
+      await state.play();
+    });
+    expect(state.error).toBe(true);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('a retry that finds no file keeps the error visible', async () => {
+    await show('/meetings/a');
+    await act(async () => {
+      requests[0].reject(new Error('boom'));
+    });
+    expect(state.error).toBe(true);
+
+    await act(async () => {
+      state.retry();
+    });
+    await resolveRequest(1, null);
+    // The user is looking at a failed playback; going silent now would hide
+    // the failure. The message stays with its retry button.
+    expect(state.error).toBe(true);
+    expect(state.hasAudio).toBe(false);
+    expect(created).toHaveLength(0);
+  });
+
+  test('switching meetings stops the old element and starts fresh for the new one', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    expect(state.isPlaying).toBe(true);
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    // The old element is stopped and the stale panel state clears.
+    expect(created[0].calls).toEqual(['play', 'pause']);
+    expect(state.isPlaying).toBe(false);
+    expect(state.hasAudio).toBe(false);
+
+    // A new resolve runs for the new folder and owns a new element; the
+    // fresh element starts at position 0 and never played (position reset).
+    expect(requests).toHaveLength(2);
+    expect(requests[1].args).toEqual({ folderPath: '/meetings/b' });
+    await resolveRequest(1, '/meetings/b/audio.mp4');
+    expect(state.hasAudio).toBe(true);
+    expect(created).toHaveLength(2);
+    expect(created[1].src).toBe('asset://localhost/meetings/b/audio.mp4');
+    expect(created[1].calls).toEqual([]);
+  });
+
+  test('switching to a meeting without audio hides the panel', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    await resolveRequest(1, null);
+    expect(state.hasAudio).toBe(false);
+    expect(state.isPlaying).toBe(false);
+    expect(state.error).toBe(false);
+  });
+
+  test('switching meetings clears the previous meeting error', async () => {
+    await show('/meetings/a');
+    await act(async () => {
+      requests[0].reject(new Error('boom'));
+    });
+    expect(state.error).toBe(true);
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    expect(state.error).toBe(false);
+    await resolveRequest(1, '/meetings/b/audio.mp4');
+    expect(state.hasAudio).toBe(true);
   });
 });

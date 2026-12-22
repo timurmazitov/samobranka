@@ -45,6 +45,12 @@ export interface MeetingAudioPlayerState {
   /** Whether the meeting folder holds an audio file (panel visibility gate). */
   hasAudio: boolean;
   isPlaying: boolean;
+  /**
+   * The file failed to resolve, load, or play (ticket 06): the panel shows
+   * an inline message with `retry` instead of the controls. Never carries
+   * the backend's message — only the fact that something failed.
+   */
+  error: boolean;
   /** Playback position in seconds; follows the element on `timeupdate`. */
   currentTime: number;
   /** Total length in seconds from `loadedmetadata`; null until it arrives
@@ -62,6 +68,8 @@ export interface MeetingAudioPlayerState {
   playbackRate: number;
   /** Remembers the rate and applies it to the live element immediately. */
   setPlaybackRate: (rate: number) => void;
+  /** Re-resolve the path through the command and attempt to play again. */
+  retry: () => void;
 }
 
 // Module-level defaults so the resolve effect does not restart on every
@@ -78,9 +86,11 @@ const defaultToAssetUrl = (filePath: string) => convertFileSrc(filePath);
  *
  * The path comes from `get_meeting_audio_path`, the single Rust resolver over
  * the shared meeting-audio lookup, so the frontend never hardcodes file
- * names (spec .scratch/meeting-audio-player, ticket 01). No folder path, no
- * file, or a failing resolve all mean `hasAudio: false`: the panel renders
- * nothing instead of a dead play button.
+ * names (spec .scratch/meeting-audio-player, ticket 01). No folder path or
+ * no file means `hasAudio: false`: the panel renders nothing instead of a
+ * dead play button. A failing resolve, a media-element `error` event, or a
+ * rejected `play()` means `error: true` (ticket 06): the panel shows an
+ * inline message with retry, and retry re-resolves and attempts to play.
  *
  * Lifecycle: the panel lives inside the transcript tab subtree, which
  * unmounts on tab switch and remounts per meeting (page `key={meetingId}`),
@@ -96,6 +106,10 @@ export function useMeetingAudioPlayer({
 }: UseMeetingAudioPlayerOptions): MeetingAudioPlayerState {
   const [hasAudio, setHasAudio] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [error, setError] = useState(false);
+  // Bumped by `retry`: re-running the resolve effect IS the retry, so the
+  // element teardown/creation and the state resets all go through one path.
+  const [attempt, setAttempt] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState<number | null>(null);
   const elementRef = useRef<MeetingAudioMediaElement | null>(null);
@@ -132,22 +146,48 @@ export function useMeetingAudioPlayer({
     const onLoadedMetadata = () => {
       if (element) setDuration(element.duration);
     };
+    // Decode failure or the file vanishing mid-playback: the element is
+    // authoritative, its `error` event means the controls are dead — show
+    // the inline message (ticket 06). The real element also stops on error.
+    const onError = () => {
+      setIsPlaying(false);
+      setError(true);
+    };
+    // A rejected play() (file gone between resolve and play) is the same
+    // failure arriving through a different door.
+    const attemptPlay = () => {
+      element?.play().catch(() => {
+        if (!cancelled) setError(true);
+      });
+    };
+    // A retry must leave a clean slate; a meeting switch also resets the
+    // position (the fresh element starts at 0) and stops the old sound.
     setHasAudio(false);
     setIsPlaying(false);
+    setError(false);
     setCurrentTime(0);
     setDuration(null);
     if (!folderPath) return;
 
+    const isRetry = attempt > 0;
     void (async () => {
       let resolved: unknown;
       try {
         resolved = await invokeImpl('get_meeting_audio_path', { folderPath });
       } catch {
-        // A missing/unreadable folder simply has no playable audio (the same
-        // rule the Rust resolver follows); no toast, the panel hides itself.
+        // The command failing (folder gone, lookup broken) is a file error
+        // the user can retry — not silence (ticket 06). The backend message
+        // stays here; the panel shows only the user-friendly catalog string.
+        if (!cancelled) setError(true);
         return;
       }
-      if (cancelled || typeof resolved !== 'string' || resolved.length === 0) return;
+      if (cancelled || typeof resolved !== 'string' || resolved.length === 0) {
+        // No file in the folder hides the panel — except on a retry, where
+        // the user is already looking at a failed playback: going silent
+        // then would hide the failure from under them.
+        if (!cancelled && isRetry) setError(true);
+        return;
+      }
 
       element = createMediaElement();
       element.src = toAssetUrl(resolved);
@@ -159,8 +199,12 @@ export function useMeetingAudioPlayer({
       element.addEventListener('ended', onEnded);
       element.addEventListener('timeupdate', onTimeUpdate);
       element.addEventListener('loadedmetadata', onLoadedMetadata);
+      element.addEventListener('error', onError);
       elementRef.current = element;
       setHasAudio(true);
+      // A retry is a full attempt: resolve, then play (tickets 02+ seek to
+      // the preserved position first); the first load stays paused.
+      if (isRetry) attemptPlay();
     })();
 
     return () => {
@@ -171,16 +215,17 @@ export function useMeetingAudioPlayer({
         element.removeEventListener('ended', onEnded);
         element.removeEventListener('timeupdate', onTimeUpdate);
         element.removeEventListener('loadedmetadata', onLoadedMetadata);
+        element.removeEventListener('error', onError);
         // Leaving the tab (or the meeting) must stop the sound; a real
         // paused element treats this as a no-op.
         element.pause();
       }
       if (elementRef.current === element) elementRef.current = null;
     };
-  }, [folderPath, invokeImpl, createMediaElement, toAssetUrl]);
+  }, [folderPath, attempt, invokeImpl, createMediaElement, toAssetUrl]);
 
   const play = useCallback(() => {
-    void elementRef.current?.play();
+    elementRef.current?.play().catch(() => setError(true));
   }, []);
 
   // The remembered rate reaches the element two ways: at creation (above,
@@ -208,7 +253,7 @@ export function useMeetingAudioPlayer({
     if (isPlaying) {
       elementRef.current?.pause();
     } else {
-      void elementRef.current?.play();
+      elementRef.current?.play().catch(() => setError(true));
     }
   }, [isPlaying]);
 
@@ -236,9 +281,14 @@ export function useMeetingAudioPlayer({
     [seek],
   );
 
+  const retry = useCallback(() => {
+    setAttempt((n) => n + 1);
+  }, []);
+
   return {
     hasAudio,
     isPlaying,
+    error,
     currentTime,
     duration,
     play,
@@ -248,5 +298,6 @@ export function useMeetingAudioPlayer({
     seekBy,
     playbackRate,
     setPlaybackRate,
+    retry,
   };
 }

@@ -57,8 +57,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * virtualized transcript list never re-renders from `currentTime`.
  *
  * The panel is invisible until the meeting's audio file resolves through
- * `get_meeting_audio_path` (hook contract): no folder, no file, or a failed
- * resolve all render nothing, never a dead play button.
+ * `get_meeting_audio_path` (hook contract): no folder or no file renders
+ * nothing, never a dead play button. Once the meeting has been playing, a
+ * file error — the command failing, a decode failure, the file vanishing —
+ * swaps the controls for an inline message with a retry button (ticket 06);
+ * retry re-resolves the path and attempts to play again, no toasts.
  */
 export function MeetingAudioPlayerPanel({
   folderPath,
@@ -80,10 +83,12 @@ export function MeetingAudioPlayerPanel({
   // but never while the user is typing in a field. Arrow seeks are gated on
   // metadata like the slider is, so keys cannot invent a position the track
   // has not confirmed. `defaultPrevented` leaves room for a focused widget
-  // (e.g. the slider thumb's own Arrow handling) to own the key first.
-  const { hasAudio, duration, toggle, seekBy } = player;
+  // (e.g. the slider thumb's own Arrow handling) to own the key first. While
+  // the file error is shown (ticket 06) the controls are replaced, so the
+  // shortcuts must stay inert too.
+  const { hasAudio, error, duration, toggle, seekBy } = player;
   useEffect(() => {
-    if (!hasAudio) return;
+    if (!hasAudio || error) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableTarget(event.target)) return;
@@ -104,9 +109,29 @@ export function MeetingAudioPlayerPanel({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hasAudio, duration, toggle, seekBy]);
+  }, [hasAudio, error, duration, toggle, seekBy]);
 
-  if (!player.hasAudio) return null;
+  if (!player.hasAudio && !player.error) return null;
+
+  // File failed to resolve, load, or play (ticket 06): an inline, translated
+  // message with retry instead of controls that would do nothing — the whole
+  // control row (clock, slider, speed group) is replaced. No toasts and no
+  // backend detail — the message must not leak private meeting paths.
+  if (player.error) {
+    return (
+      <div
+        data-audio-player-panel="true"
+        className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-border bg-card/80 px-3 py-2 backdrop-blur-sm"
+      >
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+          {t('meetingDetails.player.error')}
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={player.retry}>
+          {t('meetingDetails.player.retry')}
+        </Button>
+      </div>
+    );
+  }
 
   const label = t(player.isPlaying ? 'meetingDetails.player.pause' : 'meetingDetails.player.play');
   // `--:--` and a disabled slider until loadedmetadata (spec story 19): the
