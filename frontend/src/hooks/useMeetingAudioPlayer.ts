@@ -2,13 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 
 /**
- * The slice of HTMLMediaElement the ticket-01 player uses, as a seam: tests
+ * The slice of HTMLMediaElement the player tickets use, as a seam: tests
  * inject a fake (there is no HTMLMediaElement under bun test), the hook falls
- * back to a real `new Audio()` in the app. `duration`, `currentTime` and
- * `playbackRate` join this surface with the later player tickets.
+ * back to a real `new Audio()` in the app. `playbackRate` joins this surface
+ * with the later speed ticket.
  */
 export interface MeetingAudioMediaElement {
   src: string;
+  /** Read on `timeupdate`, written by `seek` (HTMLMediaElement semantics). */
+  currentTime: number;
+  /** NaN until `loadedmetadata`; read only after that event. */
+  duration: number;
   play(): Promise<void>;
   pause(): void;
   addEventListener(type: string, listener: () => void): void;
@@ -30,10 +34,19 @@ export interface MeetingAudioPlayerState {
   /** Whether the meeting folder holds an audio file (panel visibility gate). */
   hasAudio: boolean;
   isPlaying: boolean;
+  /** Playback position in seconds; follows the element on `timeupdate`. */
+  currentTime: number;
+  /** Total length in seconds from `loadedmetadata`; null until it arrives
+   *  (the panel shows `--:--` and disables the slider while null). */
+  duration: number | null;
   play: () => void;
   pause: () => void;
   /** Start when stopped, stop when playing (the panel's single button). */
   toggle: () => void;
+  /** Jump to an absolute position; playing continues from there. */
+  seek: (seconds: number) => void;
+  /** Relative seek (the ±5s keyboard seam); clamps to the track bounds. */
+  seekBy: (deltaSeconds: number) => void;
 }
 
 // Module-level defaults so the resolve effect does not restart on every
@@ -67,6 +80,8 @@ export function useMeetingAudioPlayer({
 }: UseMeetingAudioPlayerOptions): MeetingAudioPlayerState {
   const [hasAudio, setHasAudio] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState<number | null>(null);
   const elementRef = useRef<MeetingAudioMediaElement | null>(null);
 
   // Resolve the audio file, then own the media element for as long as this
@@ -79,8 +94,16 @@ export function useMeetingAudioPlayer({
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
     const onEnded = () => setIsPlaying(false);
+    const onTimeUpdate = () => {
+      if (element) setCurrentTime(element.currentTime);
+    };
+    const onLoadedMetadata = () => {
+      if (element) setDuration(element.duration);
+    };
     setHasAudio(false);
     setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(null);
     if (!folderPath) return;
 
     void (async () => {
@@ -99,6 +122,8 @@ export function useMeetingAudioPlayer({
       element.addEventListener('play', onPlay);
       element.addEventListener('pause', onPause);
       element.addEventListener('ended', onEnded);
+      element.addEventListener('timeupdate', onTimeUpdate);
+      element.addEventListener('loadedmetadata', onLoadedMetadata);
       elementRef.current = element;
       setHasAudio(true);
     })();
@@ -109,6 +134,8 @@ export function useMeetingAudioPlayer({
         element.removeEventListener('play', onPlay);
         element.removeEventListener('pause', onPause);
         element.removeEventListener('ended', onEnded);
+        element.removeEventListener('timeupdate', onTimeUpdate);
+        element.removeEventListener('loadedmetadata', onLoadedMetadata);
         // Leaving the tab (or the meeting) must stop the sound; a real
         // paused element treats this as a no-op.
         element.pause();
@@ -135,5 +162,29 @@ export function useMeetingAudioPlayer({
     }
   }, [isPlaying]);
 
-  return { hasAudio, isPlaying, play, pause, toggle };
+  // Assigning currentTime is the whole seek (HTML audio streams through the
+  // asset protocol with Range requests); a playing element keeps playing from
+  // the new position — the element's `timeupdate`/play events stay the source
+  // of truth, so no optimistic state here beyond the immediate label update.
+  const seek = useCallback((seconds: number) => {
+    const element = elementRef.current;
+    if (!element) return;
+    const upper = Number.isFinite(element.duration) ? element.duration : seconds;
+    const position = Math.min(Math.max(seconds, 0), upper);
+    element.currentTime = position;
+    setCurrentTime(position);
+  }, []);
+
+  // The keyboard seam: ±5s nudges from the element's live position, clamped
+  // to the track by seek itself.
+  const seekBy = useCallback(
+    (deltaSeconds: number) => {
+      const element = elementRef.current;
+      if (!element) return;
+      seek(element.currentTime + deltaSeconds);
+    },
+    [seek],
+  );
+
+  return { hasAudio, isPlaying, currentTime, duration, play, pause, toggle, seek, seekBy };
 }

@@ -25,6 +25,10 @@ type Request = {
 class FakeMediaElement implements MeetingAudioMediaElement {
   src = '';
   calls: string[] = [];
+  // Plain data mirrors HTMLMediaElement: NaN until "metadata" arrives, a
+  // directly assignable playback position the hook writes on seek.
+  currentTime = 0;
+  duration = NaN;
   private listeners = new Map<string, Array<() => void>>();
 
   play(): Promise<void> {
@@ -191,5 +195,120 @@ describe('meeting audio player hook', () => {
       renderer = undefined;
     });
     expect(created[0].calls).toEqual(['play', 'pause']);
+  });
+
+  // Ticket 02 (time scale): duration arrives from loadedmetadata, currentTime
+  // follows the element position on timeupdate, and seek moves the element —
+  // continuing playback when it was playing (spec stories 3 and 4).
+  test('duration is unknown until the element reports loadedmetadata', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    expect(state.duration).toBe(null);
+
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+    expect(state.duration).toBe(754);
+  });
+
+  test('currentTime follows the element position on timeupdate', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    expect(state.currentTime).toBe(0);
+
+    await act(async () => {
+      created[0].currentTime = 42.5;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.currentTime).toBe(42.5);
+  });
+
+  test('seek moves the element position without starting playback', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+
+    await act(async () => state.seek(120));
+    expect(created[0].currentTime).toBe(120);
+    expect(state.currentTime).toBe(120);
+    expect(created[0].calls).toEqual([]);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('seeking during playback keeps playing from the new position', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    expect(state.isPlaying).toBe(true);
+
+    await act(async () => state.seek(300));
+    expect(created[0].currentTime).toBe(300);
+    expect(state.isPlaying).toBe(true);
+    // No pause around the seek: the element keeps playing through it.
+    expect(created[0].calls).toEqual(['play']);
+  });
+
+  test('seek clamps to the media boundaries', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+
+    await act(async () => state.seek(9999));
+    expect(created[0].currentTime).toBe(754);
+
+    await act(async () => state.seek(-10));
+    expect(created[0].currentTime).toBe(0);
+  });
+
+  test('seekBy nudges the position by relative seconds (the keyboard seam)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+      created[0].currentTime = 100;
+      created[0].dispatch('timeupdate');
+    });
+
+    await act(async () => state.seekBy(5));
+    expect(created[0].currentTime).toBe(105);
+
+    await act(async () => state.seekBy(-5));
+    expect(created[0].currentTime).toBe(100);
+
+    // Clamping keeps the helper keyboard-safe at both ends of the track.
+    await act(async () => state.seekBy(-1000));
+    expect(created[0].currentTime).toBe(0);
+  });
+
+  test('a meeting switch resets the time scale with the element', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+    await act(async () => state.play());
+    await act(async () => {
+      created[0].currentTime = 300;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.currentTime).toBe(300);
+    expect(state.duration).toBe(754);
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    await resolveRequest(1, '/meetings/b/audio.mp4');
+    expect(state.isPlaying).toBe(false);
+    expect(state.currentTime).toBe(0);
+    expect(state.duration).toBe(null);
   });
 });
