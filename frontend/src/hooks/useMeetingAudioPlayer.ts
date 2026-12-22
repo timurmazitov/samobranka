@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 
 /**
- * The slice of HTMLMediaElement the ticket-01 player uses, as a seam: tests
+ * The slice of HTMLMediaElement the player tickets use, as a seam: tests
  * inject a fake (there is no HTMLMediaElement under bun test), the hook falls
- * back to a real `new Audio()` in the app. `duration`, `currentTime` and
- * `playbackRate` join this surface with the later player tickets.
+ * back to a real `new Audio()` in the app. `currentTime` is the seek seam
+ * (ticket 03); `duration` and `playbackRate` join it with the later player
+ * tickets.
  */
 export interface MeetingAudioMediaElement {
   src: string;
+  /** Seconds from the start of the recording; assigning seeks (ticket 03). */
+  currentTime: number;
   play(): Promise<void>;
   pause(): void;
   addEventListener(type: string, listener: () => void): void;
@@ -34,6 +37,12 @@ export interface MeetingAudioPlayerState {
   pause: () => void;
   /** Start when stopped, stop when playing (the panel's single button). */
   toggle: () => void;
+  /**
+   * Seek to `seconds` from the start of the recording and start playing
+   * (segment-timestamp clicks, ticket 03). Playback continues past the
+   * segment to the end of the recording — only the start time is used.
+   */
+  seekTo: (seconds: number) => void;
 }
 
 // Module-level defaults so the resolve effect does not restart on every
@@ -135,5 +144,16 @@ export function useMeetingAudioPlayer({
     }
   }, [isPlaying]);
 
-  return { hasAudio, isPlaying, play, pause, toggle };
+  // The timestamp-click seam (ticket 03): assign the position, then play.
+  // No segment-end stop is armed — playback runs to the end of the recording
+  // (spec story 11). Before the audio resolves the click is inert, the same
+  // rule as play; by then the panel itself is not visible.
+  const seekTo = useCallback((seconds: number) => {
+    const element = elementRef.current;
+    if (!element) return;
+    element.currentTime = seconds;
+    void element.play();
+  }, []);
+
+  return { hasAudio, isPlaying, play, pause, toggle, seekTo };
 }

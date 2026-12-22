@@ -32,6 +32,7 @@ import {
 import '@/i18n';
 import { normalizeTranscriptText } from '@/lib/transcript-format';
 import type { Match } from '@/hooks/meeting-details/useFindReplace';
+import { useMeetingAudioControls } from './MeetingDetails/meeting-audio-controls';
 
 /** Presentational slice of a find match for one row, memo-stable per list. */
 interface HighlightRange {
@@ -245,6 +246,7 @@ function toastDeleteFailure(
 const TranscriptSegment = memo(function TranscriptSegment({
     id,
     timestamp,
+    endTime,
     text,
     confidence,
     speaker,
@@ -267,7 +269,10 @@ const TranscriptSegment = memo(function TranscriptSegment({
     activeMatch,
 }: {
     id: string;
-    timestamp: number;
+    /** Recording-relative start in seconds; undefined = no timecode (plain text). */
+    timestamp?: number;
+    /** Recording-relative end in seconds; row data for the ticket-04 highlight. */
+    endTime?: number;
     text: string;
     confidence?: number;
     speaker?: string;
@@ -542,6 +547,30 @@ const TranscriptSegment = memo(function TranscriptSegment({
     // toggle (live panel) the mode does not exist.
     const canSelect = selectionMode && allowDelete && !isStreaming && !!onToggleSelected;
 
+    // The meeting audio player (ticket 03): when the transcript panel's
+    // player resolved the meeting's audio, the row's time code becomes the
+    // seek control — it drives the SAME element the floating panel does,
+    // through the shared controls outlet. A row without a start timecode, a
+    // meeting without audio, and the live page (no outlet) all keep the
+    // plain read-only text. The published value's identity is stable, so
+    // player time ticks never re-render the rows.
+    const player = useMeetingAudioControls();
+    const canSeek = !!player?.hasAudio && timestamp !== undefined;
+    const handleTimestampClick = (event: {
+        stopPropagation: () => void;
+        preventDefault?: () => void;
+    }) => {
+        // The row's text click owns bulk selection; the time code owns the
+        // seek. Stopping here keeps the two gestures independent (spec
+        // story 24).
+        event.stopPropagation();
+        event.preventDefault?.();
+        if (timestamp !== undefined) {
+            player?.seekTo(timestamp);
+        }
+    };
+    const seekLabel = t('meetingDetails.player.seekToSegment');
+
     // Ticket 03's file-manager click on the text: the modifier keys only —
     // a plain click stays free for selecting text. Ctrl routes to the
     // checkbox path (`onToggleSelected`), Shift to the host's range handler.
@@ -566,7 +595,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
     };
 
     return (
-        <div id={`segment-${id}`} className="mb-3">
+        <div id={`segment-${id}`} className="mb-3" data-audio-end-time={endTime}>
             <div className="group flex items-start gap-2 rounded-md transition-colors hover:bg-accent dark:hover:bg-accent">
                 {canSelect && (
                     <input
@@ -578,10 +607,22 @@ const TranscriptSegment = memo(function TranscriptSegment({
                     />
                 )}
                 <Tooltip>
-                    <TooltipTrigger>
-                        <span className="text-xs text-muted-foreground mt-1 flex-shrink-0 min-w-[50px] dark:text-muted-foreground">
-                            {formatRecordingTime(timestamp)}
-                        </span>
+                    <TooltipTrigger asChild>
+                        {canSeek ? (
+                            <button
+                                type="button"
+                                onClick={handleTimestampClick}
+                                aria-label={seekLabel}
+                                title={seekLabel}
+                                className="text-xs text-muted-foreground mt-1 flex-shrink-0 min-w-[50px] dark:text-muted-foreground cursor-pointer hover:text-foreground"
+                            >
+                                {formatRecordingTime(timestamp)}
+                            </button>
+                        ) : (
+                            <span className="text-xs text-muted-foreground mt-1 flex-shrink-0 min-w-[50px] dark:text-muted-foreground">
+                                {formatRecordingTime(timestamp)}
+                            </span>
+                        )}
                     </TooltipTrigger>
                     <TooltipContent>
                         {confidence !== undefined && showConfidence && (
@@ -1075,6 +1116,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                     <TranscriptSegment
                                         id={segment.id}
                                         timestamp={segment.timestamp}
+                                        endTime={segment.endTime}
                                         text={getDisplayText(segment)}
                                         confidence={segment.confidence}
                                         speaker={segment.speaker}
@@ -1151,6 +1193,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                     <TranscriptSegment
                                         id={segment.id}
                                         timestamp={segment.timestamp}
+                                        endTime={segment.endTime}
                                         text={getDisplayText(segment)}
                                         confidence={segment.confidence}
                                         speaker={segment.speaker}

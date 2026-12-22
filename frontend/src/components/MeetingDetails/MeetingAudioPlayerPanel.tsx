@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/i18n';
@@ -8,6 +9,7 @@ import {
   useMeetingAudioPlayer,
   type MeetingAudioMediaElement,
 } from '@/hooks/useMeetingAudioPlayer';
+import { usePublishMeetingAudioControls } from './meeting-audio-controls';
 
 interface MeetingAudioPlayerPanelProps {
   /** The meeting folder holding the recording; null until the page has it. */
@@ -39,6 +41,16 @@ export function MeetingAudioPlayerPanel({
 }: MeetingAudioPlayerPanelProps) {
   const { t } = useTranslation();
   const player = useMeetingAudioPlayer({ folderPath, invokeImpl, createMediaElement, toAssetUrl });
+
+  // The row timestamps seek this very element (ticket 03): the controls the
+  // rows read through the transcript panel's outlet are memoized from the
+  // hook's stable `seekTo` and flip once when the audio resolves — never on
+  // time ticks (spec tick rule; see meeting-audio-controls.tsx).
+  const controls = useMemo(
+    () => ({ hasAudio: player.hasAudio, seekTo: player.seekTo }),
+    [player.hasAudio, player.seekTo],
+  );
+  usePublishMeetingAudioControls(controls);
 
   if (!player.hasAudio) return null;
 

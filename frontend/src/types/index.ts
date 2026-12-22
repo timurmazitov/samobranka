@@ -168,8 +168,14 @@ export interface SpeakerAssignment {
 // Transcript segment data for virtualized display
 export interface TranscriptSegmentData {
   id: string;
-  timestamp: number; // audio_start_time in seconds
-  endTime?: number; // audio_end_time in seconds
+  /**
+   * audio_start_time in seconds; undefined for segments without a timecode
+   * (legacy/imported rows). Kept absent — not 0 — so the row can render the
+   * time as plain text instead of advertising a seek to the recording start.
+   */
+  timestamp?: number;
+  /** audio_end_time in seconds; undefined when the segment has no end mark. */
+  endTime?: number;
   text: string;
   confidence?: number;
   /** Diarization speaker label (`speaker_0`, `speaker_1`, …); absent when not diarized. */
