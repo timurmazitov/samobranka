@@ -71,6 +71,19 @@ export interface MeetingAudioPlayerState {
   seek: (seconds: number) => void;
   /** Relative seek (the ±5s keyboard seam); clamps to the track bounds. */
   seekBy: (deltaSeconds: number) => void;
+  /**
+   * Subscribes to raw playback positions (ticket 04): every `timeupdate` and
+   * every immediate seek publishes here, outside React state, so a consumer
+   * like the transcript list can react to segment-boundary crossings without
+   * the time ticks becoming renders. Returns the unsubscribe.
+   */
+  subscribeTime: (listener: (seconds: number) => void) => () => void;
+  /**
+   * Subscribes to player "activities" (ticket 04): a play that starts
+   * playback and every seek. The list resumes its follow-scroll on these;
+   * pauses and plain ticks are not activities. Returns the unsubscribe.
+   */
+  subscribeActivity: (listener: () => void) => () => void;
   /** The remembered rate (1 | 1.5 | 2), from the shared app-memory store. */
   playbackRate: number;
   /** Remembers the rate and applies it to the live element immediately. */
@@ -121,6 +134,36 @@ export function useMeetingAudioPlayer({
   const [duration, setDuration] = useState<number | null>(null);
   const elementRef = useRef<MeetingAudioMediaElement | null>(null);
 
+  // Ticket 04's out-of-React channels: the transcript list follows segment
+  // boundaries through these listener sets instead of `currentTime` state, so
+  // timeupdate ticks never become list renders (the panel keeps the state for
+  // its own labels). A Set: subscription order is irrelevant and an
+  // unsubscribe during a publish must not skip a live listener, so publishes
+  // iterate a snapshot.
+  const timeListenersRef = useRef(new Set<(seconds: number) => void>());
+  const activityListenersRef = useRef(new Set<() => void>());
+  const publishTime = useCallback((seconds: number) => {
+    for (const listener of [...timeListenersRef.current]) listener(seconds);
+  }, []);
+  const publishActivity = useCallback(() => {
+    for (const listener of [...activityListenersRef.current]) listener();
+  }, []);
+  const subscribeTime = useCallback(
+    (listener: (seconds: number) => void) => {
+      timeListenersRef.current.add(listener);
+      return () => {
+        timeListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+  const subscribeActivity = useCallback((listener: () => void) => {
+    activityListenersRef.current.add(listener);
+    return () => {
+      activityListenersRef.current.delete(listener);
+    };
+  }, []);
+
   // The rate lives in the shared app-memory store (not component state): the
   // panel remounts per meeting, so only an external store lets meeting B open
   // at the rate chosen in meeting A. The snapshot is a stable number, so
@@ -144,11 +187,22 @@ export function useMeetingAudioPlayer({
   useEffect(() => {
     let cancelled = false;
     let element: MeetingAudioMediaElement | null = null;
-    const onPlay = () => setIsPlaying(true);
+    const onPlay = () => {
+      setIsPlaying(true);
+      // The list's follow-resume rides the authoritative play signal (ticket
+      // 04): a play — from any door, including the element's own — re-arms
+      // the autoscroll the user may have paused with a manual scroll.
+      publishActivity();
+    };
     const onPause = () => setIsPlaying(false);
     const onEnded = () => setIsPlaying(false);
     const onTimeUpdate = () => {
-      if (element) setCurrentTime(element.currentTime);
+      if (!element) return;
+      setCurrentTime(element.currentTime);
+      // The out-of-React channel for the transcript list (ticket 04): raw
+      // positions, every tick; the consumer only reacts at segment
+      // boundaries, so the list itself never renders from these.
+      publishTime(element.currentTime);
     };
     const onLoadedMetadata = () => {
       if (element) setDuration(element.duration);
@@ -173,6 +227,10 @@ export function useMeetingAudioPlayer({
     setIsPlaying(false);
     setError(false);
     setCurrentTime(0);
+    // The list follows the panel's state out-of-React (ticket 04), so the
+    // reset must reach it too: without this a row of the previous meeting
+    // would stay highlighted under the new one until the first tick.
+    publishTime(0);
     setDuration(null);
     if (!folderPath) return;
 
@@ -229,7 +287,7 @@ export function useMeetingAudioPlayer({
       }
       if (elementRef.current === element) elementRef.current = null;
     };
-  }, [folderPath, attempt, invokeImpl, createMediaElement, toAssetUrl]);
+  }, [folderPath, attempt, invokeImpl, createMediaElement, toAssetUrl, publishTime, publishActivity]);
 
   const play = useCallback(() => {
     elementRef.current?.play().catch(() => setError(true));
@@ -268,14 +326,23 @@ export function useMeetingAudioPlayer({
   // asset protocol with Range requests); a playing element keeps playing from
   // the new position — the element's `timeupdate`/play events stay the source
   // of truth, so no optimistic state here beyond the immediate label update.
-  const seek = useCallback((seconds: number) => {
-    const element = elementRef.current;
-    if (!element) return;
-    const upper = Number.isFinite(element.duration) ? element.duration : seconds;
-    const position = Math.min(Math.max(seconds, 0), upper);
-    element.currentTime = position;
-    setCurrentTime(position);
-  }, []);
+  const seek = useCallback(
+    (seconds: number) => {
+      const element = elementRef.current;
+      if (!element) return;
+      const upper = Number.isFinite(element.duration) ? element.duration : seconds;
+      const position = Math.min(Math.max(seconds, 0), upper);
+      element.currentTime = position;
+      setCurrentTime(position);
+      // The list needs the position NOW, not at the next tick (ticket 04):
+      // a seek to another segment highlights and follows immediately, and
+      // with the element paused there may be no tick at all. A seek is also
+      // a player activity — it re-arms the follow the user paused manually.
+      publishTime(position);
+      publishActivity();
+    },
+    [publishTime, publishActivity],
+  );
 
   // The keyboard seam: ±5s nudges from the element's live position, clamped
   // to the track by seek itself.
@@ -319,6 +386,8 @@ export function useMeetingAudioPlayer({
     seek,
     seekTo,
     seekBy,
+    subscribeTime,
+    subscribeActivity,
     playbackRate,
     setPlaybackRate,
     retry,

@@ -416,6 +416,115 @@ describe('meeting audio player hook', () => {
   });
 });
 
+// Ticket 04 (highlight + autoscroll): the list subscribes to the position
+// through these callbacks instead of React state, so time ticks never reach
+// the list's renders. The subscription is an external-store seam: listeners
+// get the raw positions, unsubscribe is idempotent, and only the boundary
+// crossing matters to the consumer (it compares the computed id itself).
+describe('meeting audio player time subscription', () => {
+  test('subscribeTime delivers every element timeupdate and the immediate seek position', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+
+    const times: number[] = [];
+    const unsubscribe = state.subscribeTime(t => times.push(t));
+
+    await act(async () => {
+      created[0].currentTime = 10;
+      created[0].dispatch('timeupdate');
+      created[0].currentTime = 10.5;
+      created[0].dispatch('timeupdate');
+    });
+    expect(times).toEqual([10, 10.5]);
+
+    // A seek publishes immediately — the list follows a timestamp click even
+    // if the element never fires timeupdate (and the panel keeps its own
+    // label in sync through the hook's state, not this channel).
+    await act(async () => state.seek(300));
+    expect(times).toEqual([10, 10.5, 300]);
+
+    // Unsubscribed listeners go silent.
+    unsubscribe();
+    await act(async () => {
+      created[0].currentTime = 301;
+      created[0].dispatch('timeupdate');
+    });
+    expect(times).toEqual([10, 10.5, 300]);
+  });
+
+  test('a meeting switch publishes the position reset through the subscription', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    await act(async () => {
+      created[0].currentTime = 300;
+      created[0].dispatch('timeupdate');
+    });
+
+    const times: number[] = [];
+    const unsubscribe = state.subscribeTime(t => times.push(t));
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    // The stale 300 would keep a row of meeting A highlighted under meeting B.
+    expect(times).toEqual([0]);
+    unsubscribe();
+  });
+
+  test('subscribeActivity fires on play and on every seek, and never on pause or ticks', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+
+    let activities = 0;
+    const unsubscribe = state.subscribeActivity(() => {
+      activities += 1;
+    });
+
+    // Start: the element's `play` event is authoritative, so the follow
+    // resume rides the same signal as the panel's isPlaying flip.
+    await act(async () => state.play());
+    expect(activities).toBe(1);
+
+    // Ticks alone are not an activity: mid-playback timeupdates must not
+    // re-arm autoscroll the user paused with a manual scroll.
+    await act(async () => {
+      created[0].currentTime = 40;
+      created[0].dispatch('timeupdate');
+    });
+    expect(activities).toBe(1);
+
+    // Pause is not an activity either.
+    await act(async () => state.pause());
+    expect(activities).toBe(1);
+
+    // Every seek seam re-arms: slider scrub (seek), keyboard nudge (seekBy).
+    await act(async () => state.seek(120));
+    expect(activities).toBe(2);
+    await act(async () => state.seekBy(5));
+    expect(activities).toBe(3);
+    // The row timestamp click (seekTo) re-arms twice — once through the
+    // seek, once through the element's `play` event. The consumer's resume
+    // is idempotent (set follow + scroll to the same target), so the list
+    // still follows once; the count just documents both signals.
+    await act(async () => state.seekTo(42.5));
+    expect(activities).toBe(5);
+
+    unsubscribe();
+    await act(async () => state.seek(1));
+    expect(activities).toBe(5);
+  });
+});
+
+
 describe('meeting audio player failure lifecycle (ticket 06)', () => {
   test('retry re-resolves the path through the command and plays again', async () => {
     await show('/meetings/a');
