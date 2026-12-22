@@ -635,8 +635,16 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                 {formatRecordingTime(timestamp)}
                             </button>
                         ) : (
+                            // The inert form, and the display rows showed
+                            // before the ticket-03 click existed: the old
+                            // converter coerced a missing start time to 0, so
+                            // a no-timecode row reads `[00:00]`, never
+                            // `[--:--]` (spec story 23: «как раньше»). The
+                            // undefined timestamp stays the internal absence
+                            // signal above — the fallback is display-only,
+                            // the row keeps no button and no click handler.
                             <span className="text-xs text-muted-foreground mt-1 flex-shrink-0 min-w-[50px] dark:text-muted-foreground">
-                                {formatRecordingTime(timestamp)}
+                                {formatRecordingTime(timestamp ?? 0)}
                             </span>
                         )}
                     </TooltipTrigger>

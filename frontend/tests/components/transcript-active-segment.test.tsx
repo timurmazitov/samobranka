@@ -276,10 +276,28 @@ function lookup(key: string): string {
 
 type TranscriptProps = React.ComponentProps<typeof TranscriptPanel>;
 type SegmentData = import('../../src/types').TranscriptSegmentData;
+type PlayerOverrides = import('../../src/hooks/useMeetingAudioPlayer').MeetingAudioPlayerOverrides;
 
 const createdElements: FakeMediaElement[] = [];
 
-function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptProps {
+// The player seams arrive through the panel's single `playerOverrides` prop;
+// these tests keep the individual names locally and merge them into the
+// bundle here, so the call sites read like the seams they exercise.
+type TestProps = Partial<TranscriptProps> & {
+  playerInvokeImpl?: PlayerOverrides['invokeImpl'];
+  createPlayerMediaElement?: PlayerOverrides['createMediaElement'];
+  playerToAssetUrl?: PlayerOverrides['toAssetUrl'];
+  playerPlaybackRateStore?: PlayerOverrides['playbackRateStore'];
+};
+
+function transcriptProps(overrides: TestProps = {}): TranscriptProps {
+  const {
+    playerInvokeImpl,
+    createPlayerMediaElement,
+    playerToAssetUrl,
+    playerPlaybackRateStore,
+    ...rest
+  } = overrides;
   return {
     transcripts: [],
     onCopyTranscript: () => {},
@@ -292,18 +310,24 @@ function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptPr
     segments: [{ id: 't1', timestamp: 40, endTime: 50, text: 'first words' }],
     customPrompt: '',
     onPromptChange: () => {},
-    playerInvokeImpl: async (command, args) => {
-      if (command === 'get_meeting_audio_path' && args?.folderPath === '/meetings/a') {
-        return '/meetings/a/audio.mp4';
-      }
-      return null;
+    playerOverrides: {
+      invokeImpl:
+        playerInvokeImpl ??
+        (async (command, args) => {
+          if (command === 'get_meeting_audio_path_command' && args?.folderPath === '/meetings/a') {
+            return '/meetings/a/audio.mp4';
+          }
+          return null;
+        }),
+      createMediaElement: createPlayerMediaElement ?? (() => {
+        const element = new FakeMediaElement();
+        createdElements.push(element);
+        return element as any;
+      }),
+      toAssetUrl: playerToAssetUrl,
+      playbackRateStore: playerPlaybackRateStore,
     },
-    createPlayerMediaElement: () => {
-      const element = new FakeMediaElement();
-      createdElements.push(element);
-      return element as any;
-    },
-    ...overrides,
+    ...rest,
   };
 }
 

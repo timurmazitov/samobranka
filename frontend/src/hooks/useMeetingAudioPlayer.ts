@@ -42,6 +42,17 @@ export interface UseMeetingAudioPlayerOptions {
   playbackRateStore?: MeetingAudioPlaybackRateStore;
 }
 
+/**
+ * The hook's injectable seams as one bundle. Hosts that thread them through
+ * prop layers (the meeting transcript panel) pass a single optional object
+ * instead of four parallel props; it is exactly the options' seam subset, so
+ * forwarding stays a plain spread.
+ */
+export type MeetingAudioPlayerOverrides = Pick<
+  UseMeetingAudioPlayerOptions,
+  'invokeImpl' | 'createMediaElement' | 'toAssetUrl' | 'playbackRateStore'
+>;
+
 export interface MeetingAudioPlayerState {
   /** Whether the meeting folder holds an audio file (panel visibility gate). */
   hasAudio: boolean;
@@ -104,13 +115,14 @@ const defaultToAssetUrl = (filePath: string) => convertFileSrc(filePath);
  * Plays a completed meeting's mixed audio track through the Tauri asset
  * protocol (HTML audio element + streaming/Range seeks from the WebView).
  *
- * The path comes from `get_meeting_audio_path`, the single Rust resolver over
- * the shared meeting-audio lookup, so the frontend never hardcodes file
- * names (spec .scratch/meeting-audio-player, ticket 01). No folder path or
- * no file means `hasAudio: false`: the panel renders nothing instead of a
- * dead play button. A failing resolve, a media-element `error` event, or a
- * rejected `play()` means `error: true` (ticket 06): the panel shows an
- * inline message with retry, and retry re-resolves and attempts to play.
+ * The path comes from `get_meeting_audio_path_command`, the single Rust
+ * resolver over the shared meeting-audio lookup, so the frontend never
+ * hardcodes file names (spec .scratch/meeting-audio-player, ticket 01). No
+ * folder path or no file means `hasAudio: false`: the panel renders nothing
+ * instead of a dead play button. A failing resolve, a media-element `error`
+ * event, or a rejected `play()` means `error: true` (ticket 06): the panel
+ * shows an inline message with retry, and retry re-resolves and attempts to
+ * play.
  *
  * Lifecycle: the panel lives inside the transcript tab subtree, which
  * unmounts on tab switch and remounts per meeting (page `key={meetingId}`),
@@ -214,9 +226,11 @@ export function useMeetingAudioPlayer({
       setIsPlaying(false);
       setError(true);
     };
-    // A rejected play() (file gone between resolve and play) is the same
-    // failure arriving through a different door.
-    const attemptPlay = () => {
+    // The retry play is the effect's own door: after a meeting switch the
+    // retired attempt's rejection must not blame the new meeting's player, so
+    // it keeps the `cancelled` guard instead of the shared `attemptPlay`
+    // below (which follows `elementRef.current`, possibly a newer element).
+    const attemptRetryPlay = () => {
       element?.play().catch(() => {
         if (!cancelled) setError(true);
       });
@@ -238,7 +252,10 @@ export function useMeetingAudioPlayer({
     void (async () => {
       let resolved: unknown;
       try {
-        resolved = await invokeImpl('get_meeting_audio_path', { folderPath });
+        // camelCase arg name on purpose: Tauri v2 auto-maps it onto the
+        // command's snake_case `folder_path` parameter — the repo-wide invoke
+        // style (`{ meetingId }`, `{ modelName }`, `{ transcriptId }`, …).
+        resolved = await invokeImpl('get_meeting_audio_path_command', { folderPath });
       } catch {
         // The command failing (folder gone, lookup broken) is a file error
         // the user can retry — not silence (ticket 06). The backend message
@@ -269,7 +286,7 @@ export function useMeetingAudioPlayer({
       setHasAudio(true);
       // A retry is a full attempt: resolve, then play (tickets 02+ seek to
       // the preserved position first); the first load stays paused.
-      if (isRetry) attemptPlay();
+      if (isRetry) attemptRetryPlay();
     })();
 
     return () => {
@@ -289,9 +306,19 @@ export function useMeetingAudioPlayer({
     };
   }, [folderPath, attempt, invokeImpl, createMediaElement, toAssetUrl, publishTime, publishActivity]);
 
-  const play = useCallback(() => {
+  // The single `play().catch(setError)` door for the public controls (play,
+  // toggle, seekTo): a rejected play() — the file gone between resolve and
+  // click — is the ticket-06 error arriving through the button doors. The
+  // resolve effect's retry play is NOT this helper: it guards on its own
+  // `cancelled` flag over its own element, so a retired attempt's rejection
+  // never blames the next meeting's player.
+  const attemptPlay = useCallback(() => {
     elementRef.current?.play().catch(() => setError(true));
   }, []);
+
+  const play = useCallback(() => {
+    attemptPlay();
+  }, [attemptPlay]);
 
   // The remembered rate reaches the element two ways: at creation (above,
   // for the next meeting) and here, immediately on a live element — a native
@@ -318,9 +345,9 @@ export function useMeetingAudioPlayer({
     if (isPlaying) {
       elementRef.current?.pause();
     } else {
-      elementRef.current?.play().catch(() => setError(true));
+      attemptPlay();
     }
-  }, [isPlaying]);
+  }, [isPlaying, attemptPlay]);
 
   // Assigning currentTime is the whole seek (HTML audio streams through the
   // asset protocol with Range requests); a playing element keeps playing from
@@ -365,9 +392,9 @@ export function useMeetingAudioPlayer({
       const element = elementRef.current;
       if (!element) return;
       seek(seconds);
-      element.play().catch(() => setError(true));
+      attemptPlay();
     },
-    [seek],
+    [seek, attemptPlay],
   );
 
   const retry = useCallback(() => {

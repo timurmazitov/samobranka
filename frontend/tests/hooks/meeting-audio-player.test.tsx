@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 // Player hook seam (ticket 01, spec .scratch/meeting-audio-player): the hook
-// resolves the meeting's audio through `get_meeting_audio_path`, exposes the
+// resolves the meeting's audio through `get_meeting_audio_path_command`, exposes the
 // asset URL on the media element it owns, and tracks play/pause. Ticket 06
 // adds the failure lifecycle: a failing resolve, a media-element `error`
 // event, or a rejected `play()` flip the hook into an error state (the panel
@@ -144,7 +144,7 @@ describe('meeting audio player hook', () => {
   test('resolves the audio path through the command and puts the asset URL on the element', async () => {
     await show('/meetings/a');
     expect(requests).toHaveLength(1);
-    expect(requests[0].command).toBe('get_meeting_audio_path');
+    expect(requests[0].command).toBe('get_meeting_audio_path_command');
     expect(requests[0].args).toEqual({ folderPath: '/meetings/a' });
     expect(state.hasAudio).toBe(false);
 
@@ -537,7 +537,7 @@ describe('meeting audio player failure lifecycle (ticket 06)', () => {
       state.retry();
     });
     expect(requests).toHaveLength(2);
-    expect(requests[1].command).toBe('get_meeting_audio_path');
+    expect(requests[1].command).toBe('get_meeting_audio_path_command');
     expect(requests[1].args).toEqual({ folderPath: '/meetings/a' });
 
     await resolveRequest(1, '/meetings/a/audio.mp4');

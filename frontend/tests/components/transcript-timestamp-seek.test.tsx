@@ -252,8 +252,26 @@ class FakeMediaElement {
 
 type TranscriptProps = React.ComponentProps<typeof TranscriptPanel>;
 type SegmentData = import('../../src/types').TranscriptSegmentData;
+type PlayerOverrides = import('../../src/hooks/useMeetingAudioPlayer').MeetingAudioPlayerOverrides;
 
-function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptProps {
+// The player seams arrive through the panel's single `playerOverrides` prop;
+// these tests keep the individual names locally and merge them into the
+// bundle here, so the call sites read like the seams they exercise.
+type TestProps = Partial<TranscriptProps> & {
+  playerInvokeImpl?: PlayerOverrides['invokeImpl'];
+  createPlayerMediaElement?: PlayerOverrides['createMediaElement'];
+  playerToAssetUrl?: PlayerOverrides['toAssetUrl'];
+  playerPlaybackRateStore?: PlayerOverrides['playbackRateStore'];
+};
+
+function transcriptProps(overrides: TestProps = {}): TranscriptProps {
+  const {
+    playerInvokeImpl,
+    createPlayerMediaElement,
+    playerToAssetUrl,
+    playerPlaybackRateStore,
+    ...rest
+  } = overrides;
   return {
     transcripts: [],
     onCopyTranscript: () => {},
@@ -266,14 +284,21 @@ function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptPr
     segments: [{ id: 't1', timestamp: 42.5, text: 'first words' }],
     customPrompt: '',
     onPromptChange: () => {},
-    playerInvokeImpl: async (command, args) => {
-      if (command === 'get_meeting_audio_path' && args?.folderPath === '/meetings/a') {
-        return '/meetings/a/audio.mp4';
-      }
-      return null;
+    playerOverrides: {
+      invokeImpl: async (command, args) => {
+        const impl = playerInvokeImpl;
+        if (impl) return impl(command, args);
+        if (command === 'get_meeting_audio_path_command' && args?.folderPath === '/meetings/a') {
+          return '/meetings/a/audio.mp4';
+        }
+        return null;
+      },
+      createMediaElement:
+        createPlayerMediaElement ?? (() => new FakeMediaElement() as any),
+      toAssetUrl: playerToAssetUrl,
+      playbackRateStore: playerPlaybackRateStore,
     },
-    createPlayerMediaElement: () => new FakeMediaElement() as any,
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -386,7 +411,7 @@ describe('clickable segment timestamps', () => {
     expect(elements[0].currentTime).toBe(42.5);
   });
 
-  test('a segment without a start timecode keeps plain non-clickable text', async () => {
+  test('a segment without a start timecode renders like before, non-clickable', async () => {
     const elements: FakeMediaElement[] = [];
     const view = await renderPanel(
       transcriptProps({
@@ -399,9 +424,13 @@ describe('clickable segment timestamps', () => {
       }),
     );
 
+    // Spec story 23: a no-timecode row looks «как раньше». Before the player
+    // effort the converter coerced the missing audio_start_time to 0, so the
+    // row showed `[00:00]`; the ticket-03 undefined-timestamp signal stays
+    // internal (it gates the button) and never reaches the display.
     const time = timeNodeByRow(view, 't1');
     expect(time.type).toBe('span');
-    expect(time.children.join('')).toBe('[--:--]');
+    expect(time.children.join('')).toBe('[00:00]');
     expect(time.props.onClick).toBeUndefined();
     expect(String(time.props.className)).not.toContain('cursor-pointer');
     // Nothing ever played: with no clickable affordance the element (the

@@ -6,33 +6,24 @@ import { useTranslation } from 'react-i18next';
 import '@/i18n';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import {
-  MEETING_AUDIO_PLAYBACK_RATES,
-  type MeetingAudioPlaybackRateStore,
-} from '@/lib/meeting-audio-playback-rate';
+import { MEETING_AUDIO_PLAYBACK_RATES } from '@/lib/meeting-audio-playback-rate';
 import {
   useMeetingAudioPlayer,
-  type MeetingAudioMediaElement,
+  type MeetingAudioPlayerOverrides,
 } from '@/hooks/useMeetingAudioPlayer';
+import { formatTranscriptTime } from '@/lib/transcript-format';
 import { usePublishMeetingAudioControls } from './meeting-audio-controls';
 
 interface MeetingAudioPlayerPanelProps {
   /** The meeting folder holding the recording; null until the page has it. */
   folderPath?: string | null;
-  /** Panel seams, forwarded to the hook so component tests can inject fakes. */
-  invokeImpl?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
-  createMediaElement?: () => MeetingAudioMediaElement;
-  toAssetUrl?: (filePath: string) => string;
-  /** Rate-store seam (diarizationPassStore pattern), forwarded to the hook. */
-  playbackRateStore?: MeetingAudioPlaybackRateStore;
-}
-
-/** Seconds as `M:SS` (`0:00`, `12:34`) — the clock form of the player row. */
-function formatPlayerTime(seconds: number): string {
-  const totalSecs = Math.floor(seconds);
-  const mins = Math.floor(totalSecs / 60);
-  const secs = totalSecs % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  /**
+   * The hook's seams as one bundle (command call, media-element factory,
+   * asset-URL conversion, app-memory rate store), forwarded verbatim so
+   * component tests inject fakes — and so the transcript panel threads one
+   * prop instead of four parallel ones.
+   */
+  playerOverrides?: MeetingAudioPlayerOverrides;
 }
 
 /** Whether the keydown arrived from an editable field; its keys stay its own
@@ -58,7 +49,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * virtualized transcript list never re-renders from `currentTime`.
  *
  * The panel is invisible until the meeting's audio file resolves through
- * `get_meeting_audio_path` (hook contract): no folder or no file renders
+ * `get_meeting_audio_path_command` (hook contract): no folder or no file renders
  * nothing, never a dead play button. Once the meeting has been playing, a
  * file error — the command failing, a decode failure, the file vanishing —
  * swaps the controls for an inline message with a retry button (ticket 06);
@@ -66,18 +57,12 @@ function isEditableTarget(target: EventTarget | null): boolean {
  */
 export function MeetingAudioPlayerPanel({
   folderPath,
-  invokeImpl,
-  createMediaElement,
-  toAssetUrl,
-  playbackRateStore,
+  playerOverrides,
 }: MeetingAudioPlayerPanelProps) {
   const { t } = useTranslation();
   const player = useMeetingAudioPlayer({
     folderPath,
-    invokeImpl,
-    createMediaElement,
-    toAssetUrl,
-    playbackRateStore,
+    ...playerOverrides,
   });
 
   // The row timestamps seek this very element (ticket 03): the controls the
@@ -155,8 +140,11 @@ export function MeetingAudioPlayerPanel({
 
   const label = t(player.isPlaying ? 'meetingDetails.player.pause' : 'meetingDetails.player.play');
   // `--:--` and a disabled slider until loadedmetadata (spec story 19): the
-  // hook's duration is null exactly while the element has not reported.
-  const totalLabel = player.duration === null ? '--:--' : formatPlayerTime(player.duration);
+  // hook's duration is null exactly while the element has not reported. The
+  // shared formatter's unpadded form is the row's `0:00 / 12:34` clock.
+  const totalLabel = player.duration === null
+    ? '--:--'
+    : formatTranscriptTime(player.duration, { padMinutes: false });
   const seekLabel = t('meetingDetails.player.seek');
   return (
     <div
@@ -174,7 +162,7 @@ export function MeetingAudioPlayerPanel({
         {player.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
       </Button>
       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-        {`${formatPlayerTime(player.currentTime)} / ${totalLabel}`}
+        {`${formatTranscriptTime(player.currentTime, { padMinutes: false })} / ${totalLabel}`}
       </span>
       <Slider
         aria-label={seekLabel}
