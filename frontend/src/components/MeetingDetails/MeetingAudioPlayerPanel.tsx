@@ -7,6 +7,10 @@ import '@/i18n';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import {
+  MEETING_AUDIO_PLAYBACK_RATES,
+  type MeetingAudioPlaybackRateStore,
+} from '@/lib/meeting-audio-playback-rate';
+import {
   useMeetingAudioPlayer,
   type MeetingAudioMediaElement,
 } from '@/hooks/useMeetingAudioPlayer';
@@ -18,6 +22,8 @@ interface MeetingAudioPlayerPanelProps {
   invokeImpl?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
   createMediaElement?: () => MeetingAudioMediaElement;
   toAssetUrl?: (filePath: string) => string;
+  /** Rate-store seam (diarizationPassStore pattern), forwarded to the hook. */
+  playbackRateStore?: MeetingAudioPlaybackRateStore;
 }
 
 /** Seconds as `M:SS` (`0:00`, `12:34`) — the clock form of the player row. */
@@ -40,14 +46,15 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 /**
  * Floating audio-player bar for a completed meeting's transcript (spec
- * .scratch/meeting-audio-player, tickets 01–02): one translucent, blurred row
+ * .scratch/meeting-audio-player, tickets 01, 02 and 05): one translucent,
+ * blurred row
  * pinned to the bottom of the transcript panel, floating over the
  * additional-context field while the transcript text scrolls beneath it.
  *
- * Row so far: play/pause, the `0:00 / 12:34` clock and the flex-1 seek slider
- * (dragging scrubs, release keeps playing). The speed group joins with the
- * later ticket. Only this row subscribes to time ticks — the virtualized
- * transcript list never re-renders from `currentTime`.
+ * Row: play/pause, the `0:00 / 12:34` clock and the flex-1 seek slider
+ * (dragging scrubs, release keeps playing — ticket 02), then the speed group
+ * (1x | 1.5x | 2x, ticket 05). Only this row subscribes to time ticks — the
+ * virtualized transcript list never re-renders from `currentTime`.
  *
  * The panel is invisible until the meeting's audio file resolves through
  * `get_meeting_audio_path` (hook contract): no folder, no file, or a failed
@@ -58,9 +65,16 @@ export function MeetingAudioPlayerPanel({
   invokeImpl,
   createMediaElement,
   toAssetUrl,
+  playbackRateStore,
 }: MeetingAudioPlayerPanelProps) {
   const { t } = useTranslation();
-  const player = useMeetingAudioPlayer({ folderPath, invokeImpl, createMediaElement, toAssetUrl });
+  const player = useMeetingAudioPlayer({
+    folderPath,
+    invokeImpl,
+    createMediaElement,
+    toAssetUrl,
+    playbackRateStore,
+  });
 
   // Player keyboard (spec stories 5–6): ←/→ seek ±5s, Space toggles playback,
   // but never while the user is typing in a field. Arrow seeks are gated on
@@ -127,6 +141,35 @@ export function MeetingAudioPlayerPanel({
         onValueChange={([seconds]) => player.seek(seconds)}
         onValueCommit={([seconds]) => player.seek(seconds)}
       />
+
+      {/* Speed group (ticket 05): one row of the three native-rate choices
+          (pitch preserved; the WebView's own playbackRate, no custom
+          time-stretch). The selection lives in the app-memory store, so the
+          next meeting opens at the same speed. `hidden @[22rem]:flex`
+          collapses it last on a narrow panel (the repo's secondary-control
+          breakpoint in this @container): play and the time scale stay
+          usable at widths where the group is already gone. */}
+      <div
+        role="group"
+        aria-label={t('meetingDetails.player.speed')}
+        className="hidden items-center gap-1 @[22rem]:flex"
+      >
+        {MEETING_AUDIO_PLAYBACK_RATES.map(rate => (
+          <Button
+            key={rate}
+            type="button"
+            size="sm"
+            variant={player.playbackRate === rate ? 'secondary' : 'ghost'}
+            className="px-2 text-xs"
+            aria-pressed={player.playbackRate === rate}
+            aria-label={t('meetingDetails.player.speedTooltip', { rate: `${rate}x` })}
+            title={t('meetingDetails.player.speedTooltip', { rate: `${rate}x` })}
+            onClick={() => player.setPlaybackRate(rate)}
+          >
+            {`${rate}x`}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }

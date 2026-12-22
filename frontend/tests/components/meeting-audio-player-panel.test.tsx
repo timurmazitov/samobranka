@@ -221,6 +221,9 @@ function lookup(key: string): string {
 /** Media-element fake with the minimal surface the hook owns. */
 class FakeMediaElement {
   src = '';
+  // 0 is impossible on a real element: every assignment the hook makes
+  // (initial rate included) becomes observable.
+  playbackRate = 0;
   calls: string[] = [];
   // HTMLMediaElement-style plain data: NaN until "metadata", assignable
   // playback position; tests drive the time events by hand.
@@ -275,6 +278,14 @@ async function pressKey(key: string, target: Record<string, unknown> = { tagName
   return event;
 }
 
+// Fresh app-memory rate store per render: the panel's speed group reads it
+// through the hook's `playbackRateStore` seam (forwarded as
+// `playerPlaybackRateStore`), so tests start at the 1x default and can watch
+// a click reach the media element.
+const { MeetingAudioPlaybackRateStore } = await import(
+  '../../src/lib/meeting-audio-playback-rate'
+);
+
 type TranscriptProps = React.ComponentProps<typeof TranscriptPanel>;
 
 function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptProps {
@@ -301,6 +312,7 @@ function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptPr
       createdElements.push(element);
       return element as any;
     },
+    playerPlaybackRateStore: new MeetingAudioPlaybackRateStore(),
     ...overrides,
   };
 }
@@ -519,5 +531,102 @@ describe('meeting audio player panel time scale', () => {
 
     await pressKey('ArrowRight');
     expect(element.currentTime).toBe(50);
+  });
+});
+
+describe('meeting audio player speed group', () => {
+  const SPEEDS = ['1x', '1.5x', '2x'] as const;
+
+  function speedButtons(view: ReactTestRenderer) {
+    return view.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.type === 'button' &&
+        SPEEDS.some(rate => node.props['aria-label'] === speedTooltip(rate)),
+    );
+  }
+
+  // The per-button tooltip doubles as the accessible name; the catalog is the
+  // source of both (i18n parity covers ru).
+  function speedTooltip(rate: string): string {
+    return i18n.t('meetingDetails.player.speedTooltip', { rate });
+  }
+
+  test('renders the segmented 1x | 1.5x | 2x group with the selected rate marked', async () => {
+    const view = await renderPanel(transcriptProps());
+
+    const buttons = speedButtons(view);
+    expect(buttons.map(node => node.props['aria-label'])).toEqual(
+      SPEEDS.map(rate => speedTooltip(rate)),
+    );
+    // Fresh app-memory store: 1x is selected, the others are not.
+    expect(buttons.map(node => node.props['aria-pressed'])).toEqual([true, false, false]);
+  });
+
+  test('the group carries a localized caption for assistive tech', async () => {
+    const view = await renderPanel(transcriptProps());
+
+    const groups = view.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.type === 'div' &&
+        node.props.role === 'group' &&
+        node.props['aria-label'] === lookup('meetingDetails.player.speed'),
+    );
+    expect(groups).toHaveLength(1);
+  });
+
+  test('choosing a speed applies it to the live element without restarting playback', async () => {
+    const created: FakeMediaElement[] = [];
+    const props = transcriptProps({
+      createPlayerMediaElement: () => {
+        const element = new FakeMediaElement();
+        created.push(element);
+        return element as any;
+      },
+    });
+    const view = await renderPanel(props);
+
+    await act(async () => {
+      playButton(view)[0].props.onClick(); // playing at 1x
+    });
+    expect(created[0].calls).toEqual(['play']);
+    expect(created[0].playbackRate).toBe(1);
+
+    await act(async () => {
+      speedButtons(view)[1].props.onClick(); // 1.5x
+    });
+    expect(created[0].playbackRate).toBe(1.5);
+    // Native playbackRate: no re-create, no pause/play round-trip.
+    expect(created).toHaveLength(1);
+    expect(created[0].calls).toEqual(['play']);
+
+    // The pressed state follows the selection.
+    expect(speedButtons(view).map(node => node.props['aria-pressed'])).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  test('the speed group hides last on a narrow panel while play stays usable', async () => {
+    // The transcript panel root is a @container; the repo collapses
+    // secondary controls at container breakpoints (hidden @[Nrem]:…). The
+    // speed group carries the hide-until breakpoint, the play button does
+    // not — so play and the time scale outlive it at any width.
+    const view = await renderPanel(transcriptProps());
+
+    const group = view.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.type === 'div' &&
+        node.props.role === 'group' &&
+        node.props['aria-label'] === lookup('meetingDetails.player.speed'),
+    );
+    expect(String(group[0].props.className)).toContain('hidden');
+    expect(String(group[0].props.className)).toMatch(/@\[[0-9.]+rem\]:flex/);
+
+    const buttons = playButton(view);
+    expect(String(buttons[0].props.className)).not.toContain('hidden');
   });
 });

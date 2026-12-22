@@ -1203,7 +1203,9 @@
     "player": {
       "play": "Play",
       "pause": "Pause",
-      "seek": "Seek"
+      "seek": "Seek",
+      "speed": "Playback speed",
+      "speedTooltip": "Play at {{rate}}"
     }
   },
   "transcription": {
