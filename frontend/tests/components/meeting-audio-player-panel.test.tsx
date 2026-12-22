@@ -1,0 +1,311 @@
+import React from 'react';
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+// Panel visibility seam (ticket 01, spec .scratch/meeting-audio-player):
+// the floating player bar renders inside the meeting transcript panel only
+// when the meeting's audio resolves — never during a live recording (the
+// panel-level `isRecording` gate), never for a meeting without an audio file
+// (the hook's resolve gate). The real TranscriptPanel is rendered with the
+// same portal/motion stand-ins as `panel-meeting-date.test.tsx`; the player
+// reaches its seams through the panel props (playerInvokeImpl,
+// createPlayerMediaElement), so no Tauri mocking is needed for the command.
+
+const Container = ({ children }: any) => <div>{children}</div>;
+
+const originals = {
+  tooltip: { ...(await import('../../src/components/ui/tooltip')) },
+  popover: { ...(await import('../../src/components/ui/popover')) },
+  dialog: { ...(await import('../../src/components/ui/dialog')) },
+  dropdownMenu: { ...(await import('../../src/components/ui/dropdown-menu')) },
+  config: { ...(await import('../../src/contexts/ConfigContext')) },
+};
+
+mock.module('../../src/components/ui/tooltip', () => ({
+  Tooltip: Container,
+  TooltipTrigger: Container,
+  TooltipContent: Container,
+  TooltipProvider: Container,
+}));
+mock.module('../../src/components/ui/popover', () => ({
+  Popover: Container,
+  PopoverTrigger: Container,
+  PopoverContent: Container,
+  PopoverAnchor: Container,
+}));
+mock.module('../../src/components/ui/dialog', () => ({
+  Dialog: Container,
+  DialogContent: Container,
+  DialogTrigger: Container,
+  DialogTitle: Container,
+  DialogDescription: Container,
+  DialogHeader: Container,
+  DialogFooter: Container,
+  DialogClose: Container,
+  DialogPortal: Container,
+}));
+mock.module('../../src/components/ui/dropdown-menu', () => ({
+  DropdownMenu: Container,
+  DropdownMenuTrigger: Container,
+  DropdownMenuContent: Container,
+  DropdownMenuItem: Container,
+  DropdownMenuLabel: Container,
+  DropdownMenuSeparator: () => <hr />,
+  DropdownMenuGroup: Container,
+  DropdownMenuCheckboxItem: Container,
+  DropdownMenuRadioItem: Container,
+  DropdownMenuRadioGroup: Container,
+}));
+
+afterAll(() => {
+  mock.module('../../src/components/ui/tooltip', () => originals.tooltip);
+  mock.module('../../src/components/ui/popover', () => originals.popover);
+  mock.module('../../src/components/ui/dialog', () => originals.dialog);
+  mock.module('../../src/components/ui/dropdown-menu', () => originals.dropdownMenu);
+  mock.module('../../src/contexts/ConfigContext', () => originals.config);
+});
+
+// The retranscribe dialog inside the transcript button group reads the config
+// context on mount; only that edge is stubbed, the rest stays real.
+mock.module('../../src/contexts/ConfigContext', () => ({
+  ...originals.config,
+  useConfig: () => ({
+    selectedLanguage: 'auto',
+    transcriptModelConfig: { provider: 'transcribeCpp' },
+  }),
+}));
+
+const motionContainer = (props: any) => <div>{props.children}</div>;
+mock.module('framer-motion', () => ({
+  motion: new Proxy({}, { get: () => motionContainer }),
+  AnimatePresence: Container,
+}));
+
+// The shared Tauri core stays behind a fake for unrelated side channels
+// (speakers, diarization listeners); the player's own command goes through
+// the panel's playerInvokeImpl seam instead.
+const originalCore = { ...(await import('@tauri-apps/api/core')) };
+const invoke = mock(async (command: string): Promise<unknown> => {
+  if (command === 'api_get_meeting_speakers') return [];
+  if (command === 'get_meeting_audio_path') return null;
+  throw new Error(`Unexpected command: ${command}`);
+});
+const coreFake = () => ({
+  ...originalCore,
+  invoke,
+  convertFileSrc: (path: string) => `asset://localhost${path}`,
+});
+mock.module('@tauri-apps/api/core', coreFake);
+const originalEvent = { ...(await import('@tauri-apps/api/event')) };
+mock.module('@tauri-apps/api/event', () => ({
+  ...originalEvent,
+  listen: async () => () => {},
+  emit: async () => {},
+}));
+mock.module('sonner', () => ({
+  toast: Object.assign(() => {}, {
+    success: () => {},
+    error: () => {},
+    info: () => {},
+    warning: () => {},
+  }),
+}));
+
+// The live-recording variant renders the recording status bar, which reads
+// the recording context; the fake keeps that side channel quiet (the player
+// gate under test is the panel's own `isRecording` prop).
+mock.module('../../src/contexts/RecordingStateContext', () => ({
+  useRecordingState: () => ({
+    isRecording: false,
+    isPaused: false,
+    isProcessing: false,
+    isStopping: false,
+    duration: 0,
+  }),
+}));
+
+beforeEach(() => {
+  // Re-applied per test: earlier suites' `afterAll` restores can rebind the
+  // core module before this file's tests run (logo-doodle.test.tsx gotcha).
+  mock.module('@tauri-apps/api/core', coreFake);
+  invoke.mockClear();
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    value: (callback: () => void) => {
+      callback();
+      return 0;
+    },
+  });
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+    configurable: true,
+    value: () => {},
+  });
+  (globalThis as any).window = {
+    matchMedia: () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+});
+
+let renderer: ReactTestRenderer | undefined;
+afterEach(async () => {
+  if (renderer) await act(async () => renderer!.unmount());
+  renderer = undefined;
+  Reflect.deleteProperty(globalThis, 'window');
+  Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+  Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+});
+
+const { TranscriptPanel } = await import('../../src/components/MeetingDetails/TranscriptPanel');
+const { default: i18n } = await import('../../src/i18n');
+const en = (await import('../../src/i18n/locales/en/translation.json')).default;
+
+await i18n.changeLanguage('en');
+
+function lookup(key: string): string {
+  const value = key.split('.').reduce((acc: any, part) => acc?.[part], en);
+  if (typeof value !== 'string') throw new Error(`catalog key ${key} is missing`);
+  return value;
+}
+
+/** Media-element fake with the minimal surface the hook owns. */
+class FakeMediaElement {
+  src = '';
+  calls: string[] = [];
+  private listeners = new Map<string, Array<() => void>>();
+  play(): Promise<void> {
+    this.calls.push('play');
+    for (const l of this.listeners.get('play') ?? []) l();
+    return Promise.resolve();
+  }
+  pause(): void {
+    this.calls.push('pause');
+    for (const l of this.listeners.get('pause') ?? []) l();
+  }
+  addEventListener(type: string, listener: () => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type: string, listener: () => void): void {
+    const list = this.listeners.get(type) ?? [];
+    this.listeners.set(type, list.filter(entry => entry !== listener));
+  }
+}
+
+const SEGMENTS = [{ id: 't1', timestamp: 0, text: 'alpha first' }];
+
+type TranscriptProps = React.ComponentProps<typeof TranscriptPanel>;
+
+function transcriptProps(overrides: Partial<TranscriptProps> = {}): TranscriptProps {
+  return {
+    transcripts: [],
+    onCopyTranscript: () => {},
+    onExportTranscript: () => {},
+    onOpenMeetingFolder: async () => {},
+    isRecording: false,
+    meetingId: 'meeting-a',
+    meetingFolderPath: '/meetings/a',
+    usePagination: true,
+    segments: SEGMENTS,
+    customPrompt: '',
+    onPromptChange: () => {},
+    playerInvokeImpl: async (command, args) => {
+      if (command === 'get_meeting_audio_path' && args?.folderPath === '/meetings/a') {
+        return '/meetings/a/audio.mp4';
+      }
+      return null;
+    },
+    createPlayerMediaElement: () => new FakeMediaElement() as any,
+    ...overrides,
+  };
+}
+
+async function renderPanel(props: TranscriptProps) {
+  await act(async () => {
+    renderer = create(<TranscriptPanel {...props} />);
+  });
+  return renderer!;
+}
+
+function panelNode(view: ReactTestRenderer) {
+  return view.root.findAll(
+    node => typeof node.type === 'string' && node.props['data-audio-player-panel'] === 'true',
+  );
+}
+
+function playButton(view: ReactTestRenderer) {
+  return view.root.findAll(
+    node =>
+      typeof node.type === 'string' &&
+      node.type === 'button' &&
+      (node.props['aria-label'] === lookup('meetingDetails.player.play') ||
+        node.props['aria-label'] === lookup('meetingDetails.player.pause')),
+  );
+}
+
+describe('meeting audio player panel visibility', () => {
+  test('renders the floating bar with a play button when the meeting has audio', async () => {
+    const view = await renderPanel(transcriptProps());
+
+    const panels = panelNode(view);
+    expect(panels).toHaveLength(1);
+    // Floating over the bottom area of the scrollable transcript region.
+    expect(String(panels[0].props.className)).toContain('absolute');
+    expect(String(panels[0].props.className)).toContain('backdrop-blur');
+
+    const buttons = playButton(view);
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].props['aria-label']).toBe(lookup('meetingDetails.player.play'));
+
+    // Clicking starts playback and flips the button to pause.
+    await act(async () => {
+      buttons[0].props.onClick();
+    });
+    expect(playButton(view)[0].props['aria-label']).toBe(lookup('meetingDetails.player.pause'));
+  });
+
+  test('renders nothing when the meeting folder holds no audio file', async () => {
+    const props = transcriptProps({
+      playerInvokeImpl: async () => null,
+    });
+    const view = await renderPanel(props);
+
+    expect(panelNode(view)).toHaveLength(0);
+  });
+
+  test('renders nothing while recording and never asks the backend for audio', async () => {
+    let playerCalls = 0;
+    const props = transcriptProps({
+      isRecording: true,
+      playerInvokeImpl: async () => {
+        playerCalls += 1;
+        return '/meetings/a/audio.mp4';
+      },
+    });
+    const view = await renderPanel(props);
+
+    expect(panelNode(view)).toHaveLength(0);
+    expect(playerCalls).toBe(0);
+  });
+
+  test('renders nothing without a folder path and never asks the backend', async () => {
+    let playerCalls = 0;
+    const props = transcriptProps({
+      meetingFolderPath: null,
+      playerInvokeImpl: async () => {
+        playerCalls += 1;
+        return '/meetings/a/audio.mp4';
+      },
+    });
+    const view = await renderPanel(props);
+
+    expect(panelNode(view)).toHaveLength(0);
+    expect(playerCalls).toBe(0);
+  });
+});

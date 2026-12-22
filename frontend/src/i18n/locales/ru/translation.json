@@ -1231,6 +1231,10 @@
     "split": {
       "tabTranscript": "Транскрипция",
       "tabSummary": "Конспект"
+    },
+    "player": {
+      "play": "Воспроизвести",
+      "pause": "Пауза"
     }
   },
   "transcription": {

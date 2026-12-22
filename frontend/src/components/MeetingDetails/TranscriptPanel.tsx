@@ -4,6 +4,8 @@ import { MeetingSpeaker, Transcript, TranscriptSegmentData } from '@/types';
 import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
+import { MeetingAudioPlayerPanel } from './MeetingAudioPlayerPanel';
+import type { MeetingAudioMediaElement } from '@/hooks/useMeetingAudioPlayer';
 import { usePanelToolbar } from './panel-toolbar';
 import type { Match } from '@/hooks/meeting-details/useFindReplace';
 import { useMemo } from 'react';
@@ -73,6 +75,13 @@ interface TranscriptPanelProps {
   findOpen?: boolean;
   findMatches?: Match[];
   findActiveIndex?: number;
+
+  // Meeting audio player (ticket 01) panel seams, forwarded so component
+  // tests inject fakes for the resolve command, the media element, and the
+  // asset-URL conversion (no Tauri internals needed in tests).
+  playerInvokeImpl?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+  createPlayerMediaElement?: () => MeetingAudioMediaElement;
+  playerToAssetUrl?: (filePath: string) => string;
 }
 
 export function TranscriptPanel({
@@ -114,6 +123,9 @@ export function TranscriptPanel({
   findOpen,
   findMatches,
   findActiveIndex,
+  playerInvokeImpl,
+  createPlayerMediaElement,
+  playerToAssetUrl,
 }: TranscriptPanelProps) {
   // Convert transcripts to segments if pagination is not used but we want virtualization
   const convertedSegments = useMemo(() => {
@@ -164,7 +176,20 @@ export function TranscriptPanel({
       )}
 
       {/* Transcript content - use virtualized view for better performance */}
-      <div className="flex-1 overflow-hidden pb-4">
+      <div className="relative flex-1 overflow-hidden pb-4">
+        {/* Floating audio player (ticket 01): pinned to the bottom of the
+            scrollable area — over the transcript text, above the prompt
+            field — with a translucent blurred background so the text under
+            it stays readable. Hidden for live recording and whenever the
+            meeting has no audio file (the hook owns the latter). */}
+        {!isRecording && (
+          <MeetingAudioPlayerPanel
+            folderPath={meetingFolderPath}
+            invokeImpl={playerInvokeImpl}
+            createMediaElement={createPlayerMediaElement}
+            toAssetUrl={playerToAssetUrl}
+          />
+        )}
         <VirtualizedTranscriptView
           segments={convertedSegments}
           isRecording={isRecording}
