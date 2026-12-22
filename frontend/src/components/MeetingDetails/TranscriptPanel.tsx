@@ -5,6 +5,7 @@ import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
 import { TranscriptButtonGroup } from './TranscriptButtonGroup';
 import { MeetingAudioPlayerPanel } from './MeetingAudioPlayerPanel';
+import { MeetingAudioControlsOutlet } from './meeting-audio-controls';
 import type { MeetingAudioMediaElement } from '@/hooks/useMeetingAudioPlayer';
 import type { MeetingAudioPlaybackRateStore } from '@/lib/meeting-audio-playback-rate';
 import { usePanelToolbar } from './panel-toolbar';
@@ -139,7 +140,7 @@ export function TranscriptPanel({
     // Convert transcripts to segments for virtualization
     return transcripts.map(t => ({
       id: t.id,
-      timestamp: t.audio_start_time ?? 0,
+      timestamp: t.audio_start_time,
       endTime: t.audio_end_time,
       text: t.text,
       confidence: t.confidence,
@@ -171,7 +172,8 @@ export function TranscriptPanel({
   const toolbarInBar = usePanelToolbar(toolbar);
 
   return (
-    <div className="flex h-full min-w-0 w-full bg-card flex-col relative @container">
+    <MeetingAudioControlsOutlet>
+      <div className="flex h-full min-w-0 w-full bg-card flex-col relative @container">
       {/* Title area — locally only when no split view captured the buttons */}
       {!toolbarInBar && (
         <div className="p-4 border-b border-border">
@@ -244,6 +246,7 @@ export function TranscriptPanel({
           />
         </div>
       )}
-    </div>
+      </div>
+    </MeetingAudioControlsOutlet>
   );
 }

@@ -26,7 +26,11 @@ type Request = {
   reject: (reason: unknown) => void;
 };
 
-/** Records calls and event subscriptions; tests drive play/pause by hand. */
+/**
+ * Records calls and event subscriptions; tests drive play/pause by hand.
+ * `currentTime` is a plain property: a seek is an assignment the test reads
+ * back, which is exactly the real element's seek seam (tickets 02–03).
+ */
 class FakeMediaElement implements MeetingAudioMediaElement {
   src = '';
   // 0 is impossible on a real element: every assignment the hook makes
@@ -187,6 +191,16 @@ describe('meeting audio player hook', () => {
     await act(async () => state.pause());
     expect(created[0].calls).toEqual(['play', 'pause']);
     expect(state.isPlaying).toBe(false);
+  });
+
+  test('seekTo sets the element position and starts playing (the timestamp click seam)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+
+    await act(async () => state.seekTo(42.5));
+    expect(created[0].currentTime).toBe(42.5);
+    expect(created[0].calls).toEqual(['play']);
+    expect(state.isPlaying).toBe(true);
   });
 
   test('toggle alternates play and pause', async () => {

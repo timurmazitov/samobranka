@@ -8,8 +8,9 @@ import {
 /**
  * The slice of HTMLMediaElement the player tickets use, as a seam: tests
  * inject a fake (there is no HTMLMediaElement under bun test), the hook falls
- * back to a real `new Audio()` in the app. `playbackRate` is the native rate
- * control (pitch preserved, no custom time-stretch — ticket 05).
+ * back to a real `new Audio()` in the app. `currentTime` is the seek seam
+ * (tickets 02–03), `playbackRate` the native rate control (pitch preserved,
+ * no custom time-stretch — ticket 05).
  */
 export interface MeetingAudioMediaElement {
   src: string;
@@ -60,6 +61,12 @@ export interface MeetingAudioPlayerState {
   pause: () => void;
   /** Start when stopped, stop when playing (the panel's single button). */
   toggle: () => void;
+  /**
+   * Seek to `seconds` from the start of the recording and start playing
+   * (segment-timestamp clicks, ticket 03). Playback continues past the
+   * segment to the end of the recording — only the start time is used.
+   */
+  seekTo: (seconds: number) => void;
   /** Jump to an absolute position; playing continues from there. */
   seek: (seconds: number) => void;
   /** Relative seek (the ±5s keyboard seam); clamps to the track bounds. */
@@ -281,6 +288,21 @@ export function useMeetingAudioPlayer({
     [seek],
   );
 
+  // The timestamp-click seam (ticket 03): the clamped seek above (so the
+  // label follows, and a bogus timestamp cannot outrun the track), then
+  // play. No segment-end stop is armed — playback runs to the end of the
+  // recording (spec story 11). Before the audio resolves the click is
+  // inert, the same rule as play; by then the panel itself is not visible.
+  const seekTo = useCallback(
+    (seconds: number) => {
+      const element = elementRef.current;
+      if (!element) return;
+      seek(seconds);
+      element.play().catch(() => setError(true));
+    },
+    [seek],
+  );
+
   const retry = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);
@@ -295,6 +317,7 @@ export function useMeetingAudioPlayer({
     pause,
     toggle,
     seek,
+    seekTo,
     seekBy,
     playbackRate,
     setPlaybackRate,

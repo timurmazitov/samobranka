@@ -1203,6 +1203,7 @@
     "player": {
       "play": "Play",
       "pause": "Pause",
+      "seekToSegment": "Play from this segment",
       "seek": "Seek",
       "speed": "Playback speed",
       "speedTooltip": "Play at {{rate}}",

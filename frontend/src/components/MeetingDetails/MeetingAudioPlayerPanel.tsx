@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/i18n';
@@ -14,6 +14,7 @@ import {
   useMeetingAudioPlayer,
   type MeetingAudioMediaElement,
 } from '@/hooks/useMeetingAudioPlayer';
+import { usePublishMeetingAudioControls } from './meeting-audio-controls';
 
 interface MeetingAudioPlayerPanelProps {
   /** The meeting folder holding the recording; null until the page has it. */
@@ -78,6 +79,18 @@ export function MeetingAudioPlayerPanel({
     toAssetUrl,
     playbackRateStore,
   });
+
+  // The row timestamps seek this very element (ticket 03): the controls the
+  // rows read through the transcript panel's outlet are memoized from the
+  // hook's stable `seekTo` and flip once when the audio resolves — never on
+  // time ticks (spec tick rule; see meeting-audio-controls.tsx). Published
+  // before the early returns: a row click follows the same visibility the
+  // panel has, and publishing is an effect, so it must not skip a render.
+  const controls = useMemo(
+    () => ({ hasAudio: player.hasAudio, seekTo: player.seekTo }),
+    [player.hasAudio, player.seekTo],
+  );
+  usePublishMeetingAudioControls(controls);
 
   // Player keyboard (spec stories 5–6): ←/→ seek ±5s, Space toggles playback,
   // but never while the user is typing in a field. Arrow seeks are gated on
