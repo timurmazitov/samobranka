@@ -1203,6 +1203,7 @@
     "player": {
       "play": "Play",
       "pause": "Pause",
+      "seek": "Seek",
       "speed": "Playback speed",
       "speedTooltip": "Play at {{rate}}",
       "error": "Can't play this recording. It may be damaged or missing.",

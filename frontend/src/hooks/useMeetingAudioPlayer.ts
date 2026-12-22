@@ -8,12 +8,15 @@ import {
 /**
  * The slice of HTMLMediaElement the player tickets use, as a seam: tests
  * inject a fake (there is no HTMLMediaElement under bun test), the hook falls
- * back to a real `new Audio()` in the app. `duration` and `currentTime` join
- * this surface with the later player tickets; `playbackRate` is the native
- * rate control (pitch preserved, no custom time-stretch — ticket 05).
+ * back to a real `new Audio()` in the app. `playbackRate` is the native rate
+ * control (pitch preserved, no custom time-stretch — ticket 05).
  */
 export interface MeetingAudioMediaElement {
   src: string;
+  /** Read on `timeupdate`, written by `seek` (HTMLMediaElement semantics). */
+  currentTime: number;
+  /** NaN until `loadedmetadata`; read only after that event. */
+  duration: number;
   playbackRate: number;
   play(): Promise<void>;
   pause(): void;
@@ -48,10 +51,19 @@ export interface MeetingAudioPlayerState {
    * the backend's message — only the fact that something failed.
    */
   error: boolean;
+  /** Playback position in seconds; follows the element on `timeupdate`. */
+  currentTime: number;
+  /** Total length in seconds from `loadedmetadata`; null until it arrives
+   *  (the panel shows `--:--` and disables the slider while null). */
+  duration: number | null;
   play: () => void;
   pause: () => void;
   /** Start when stopped, stop when playing (the panel's single button). */
   toggle: () => void;
+  /** Jump to an absolute position; playing continues from there. */
+  seek: (seconds: number) => void;
+  /** Relative seek (the ±5s keyboard seam); clamps to the track bounds. */
+  seekBy: (deltaSeconds: number) => void;
   /** The remembered rate (1 | 1.5 | 2), from the shared app-memory store. */
   playbackRate: number;
   /** Remembers the rate and applies it to the live element immediately. */
@@ -98,6 +110,8 @@ export function useMeetingAudioPlayer({
   // Bumped by `retry`: re-running the resolve effect IS the retry, so the
   // element teardown/creation and the state resets all go through one path.
   const [attempt, setAttempt] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState<number | null>(null);
   const elementRef = useRef<MeetingAudioMediaElement | null>(null);
 
   // The rate lives in the shared app-memory store (not component state): the
@@ -126,6 +140,12 @@ export function useMeetingAudioPlayer({
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
     const onEnded = () => setIsPlaying(false);
+    const onTimeUpdate = () => {
+      if (element) setCurrentTime(element.currentTime);
+    };
+    const onLoadedMetadata = () => {
+      if (element) setDuration(element.duration);
+    };
     // Decode failure or the file vanishing mid-playback: the element is
     // authoritative, its `error` event means the controls are dead — show
     // the inline message (ticket 06). The real element also stops on error.
@@ -145,6 +165,8 @@ export function useMeetingAudioPlayer({
     setHasAudio(false);
     setIsPlaying(false);
     setError(false);
+    setCurrentTime(0);
+    setDuration(null);
     if (!folderPath) return;
 
     const isRetry = attempt > 0;
@@ -175,6 +197,8 @@ export function useMeetingAudioPlayer({
       element.addEventListener('play', onPlay);
       element.addEventListener('pause', onPause);
       element.addEventListener('ended', onEnded);
+      element.addEventListener('timeupdate', onTimeUpdate);
+      element.addEventListener('loadedmetadata', onLoadedMetadata);
       element.addEventListener('error', onError);
       elementRef.current = element;
       setHasAudio(true);
@@ -189,6 +213,8 @@ export function useMeetingAudioPlayer({
         element.removeEventListener('play', onPlay);
         element.removeEventListener('pause', onPause);
         element.removeEventListener('ended', onEnded);
+        element.removeEventListener('timeupdate', onTimeUpdate);
+        element.removeEventListener('loadedmetadata', onLoadedMetadata);
         element.removeEventListener('error', onError);
         // Leaving the tab (or the meeting) must stop the sound; a real
         // paused element treats this as a no-op.
@@ -231,6 +257,30 @@ export function useMeetingAudioPlayer({
     }
   }, [isPlaying]);
 
+  // Assigning currentTime is the whole seek (HTML audio streams through the
+  // asset protocol with Range requests); a playing element keeps playing from
+  // the new position — the element's `timeupdate`/play events stay the source
+  // of truth, so no optimistic state here beyond the immediate label update.
+  const seek = useCallback((seconds: number) => {
+    const element = elementRef.current;
+    if (!element) return;
+    const upper = Number.isFinite(element.duration) ? element.duration : seconds;
+    const position = Math.min(Math.max(seconds, 0), upper);
+    element.currentTime = position;
+    setCurrentTime(position);
+  }, []);
+
+  // The keyboard seam: ±5s nudges from the element's live position, clamped
+  // to the track by seek itself.
+  const seekBy = useCallback(
+    (deltaSeconds: number) => {
+      const element = elementRef.current;
+      if (!element) return;
+      seek(element.currentTime + deltaSeconds);
+    },
+    [seek],
+  );
+
   const retry = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);
@@ -239,9 +289,13 @@ export function useMeetingAudioPlayer({
     hasAudio,
     isPlaying,
     error,
+    currentTime,
+    duration,
     play,
     pause,
     toggle,
+    seek,
+    seekBy,
     playbackRate,
     setPlaybackRate,
     retry,
