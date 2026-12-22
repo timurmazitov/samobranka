@@ -1,6 +1,7 @@
 // Sidecar process lifecycle management for llama-helper
 // Handles spawning, health checking, keep-alive, and graceful shutdown
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,6 +12,40 @@ use anyhow::{anyhow, Context, Result};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{Mutex, RwLock};
+
+/// How many recent sidecar stderr lines are kept for error diagnostics
+/// (attached to broken-pipe failures so the real exit cause is visible)
+const STDERR_TAIL_LINES: usize = 40;
+
+/// Cap for one captured stderr line; llama.cpp can dump long KV-cache
+/// notices, and the tail is embedded in a user-facing error message.
+const STDERR_LINE_CHARS: usize = 500;
+
+/// Summarize the captured sidecar stderr for an error message: newest lines
+/// last, or an explicit note when the sidecar died before printing anything.
+/// Pure, for testing.
+fn format_stderr_tail(tail: &VecDeque<String>) -> String {
+    if tail.is_empty() {
+        return "the sidecar produced no diagnostics before exiting".to_string();
+    }
+    format!(
+        "last sidecar output:\n{}",
+        tail.iter().cloned().collect::<Vec<_>>().join("\n")
+    )
+}
+
+/// Truncate a stderr line to [`STDERR_LINE_CHARS`] at a char boundary.
+/// Pure, for testing.
+fn truncate_stderr_line(line: &str) -> String {
+    if line.len() <= STDERR_LINE_CHARS {
+        return line.to_string();
+    }
+    let mut end = STDERR_LINE_CHARS;
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &line[..end])
+}
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -56,6 +91,15 @@ pub struct SidecarManager {
     /// Whether the "outdated sidecar binary" warning was already logged for
     /// the current process (reset on every spawn)
     outdated_sidecar_warned: Arc<AtomicBool>,
+
+    /// Ring buffer of the most recent sidecar stderr lines, captured because
+    /// the release GUI build has no console: the packaged app runs without a
+    /// console handle, so an inherited stderr would silently swallow every
+    /// sidecar diagnostic (and the sidecar's startup eprintln can fail the
+    /// process before it serves a single request). The tail is attached to
+    /// broken-pipe request errors so the real cause reaches the UI and file
+    /// log.
+    stderr_tail: Arc<tokio::sync::Mutex<VecDeque<String>>>,
 }
 
 /// RAII guard for tracking active requests
@@ -106,6 +150,7 @@ impl SidecarManager {
             current_model_path: Arc::new(RwLock::new(None)),
             idle_timeout_secs,
             outdated_sidecar_warned: Arc::new(AtomicBool::new(false)),
+            stderr_tail: Arc::new(tokio::sync::Mutex::new(VecDeque::new())),
         })
     }
 
@@ -288,6 +333,12 @@ impl SidecarManager {
         log::info!("Spawning llama-helper sidecar");
         log::info!("Model path: {}", model_path.display());
 
+        // Fresh stderr diagnostics for the new process
+        {
+            let mut tail = self.stderr_tail.lock().await;
+            tail.clear();
+        }
+
         #[cfg(unix)]
         let mut command = tokio::process::Command::new("nice");
         
@@ -300,7 +351,12 @@ impl SidecarManager {
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit()) // Log stderr to main process
+            // The sidecar's stderr is diagnostics (startup banner, model-load
+            // progress, llama.cpp messages). The packaged GUI app has no
+            // console on Windows, so Stdio::inherit() would send it nowhere
+            // (and can fail the sidecar's own startup logging); capture it
+            // into the app log and a short tail instead.
+            .stderr(Stdio::piped())
             .env("LLAMA_IDLE_TIMEOUT", self.idle_timeout_secs.to_string());
 
         #[cfg(target_os = "windows")]
@@ -317,6 +373,7 @@ impl SidecarManager {
 
         let stdin = child.stdin.take().ok_or_else(|| anyhow!("Failed to get stdin"))?;
         let stdout = child.stdout.take().ok_or_else(|| anyhow!("Failed to get stdout"))?;
+        let stderr = child.stderr.take().ok_or_else(|| anyhow!("Failed to get stderr"))?;
 
         // Store handles
         {
@@ -332,6 +389,29 @@ impl SidecarManager {
         {
             let mut stdout_lock = self.stdout_reader.lock().await;
             *stdout_lock = Some(BufReader::new(stdout));
+        }
+
+        // Drain stderr: log every line (diagnostics belong in the app log)
+        // and keep the last few for request-failure reporting. The reader
+        // ends when the sidecar exits.
+        {
+            let tail = self.stderr_tail.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let line = line.trim_end();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    let line = truncate_stderr_line(line);
+                    log::info!("[llama-helper] {}", line);
+                    let mut tail = tail.lock().await;
+                    if tail.len() >= STDERR_TAIL_LINES {
+                        tail.pop_front();
+                    }
+                    tail.push_back(line);
+                }
+            });
         }
 
         // Update state
@@ -360,21 +440,39 @@ impl SidecarManager {
         let _guard = RequestGuard::new(self.active_request_count.clone());
 
         // Write request to stdin
-        {
+        let write_result = {
             let mut stdin_lock = self.stdin_writer.lock().await;
-            let stdin = stdin_lock
-                .as_mut()
-                .ok_or_else(|| anyhow!("Sidecar not running"))?;
+            match stdin_lock.as_mut() {
+                Some(stdin) => async {
+                    stdin
+                        .write_all(request_json.as_bytes())
+                        .await
+                        .context("Failed to write request to stdin")?;
+                    stdin.write_all(b"\n").await.context("Failed to write newline")?;
+                    stdin.flush().await.context("Failed to flush stdin")
+                }
+                .await,
+                None => Err(anyhow!("Sidecar not running")),
+            }
+        };
 
-            stdin
-                .write_all(request_json.as_bytes())
-                .await
-                .context("Failed to write request to stdin")?;
-            stdin
-                .write_all(b"\n")
-                .await
-                .context("Failed to write newline")?;
-            stdin.flush().await.context("Failed to flush stdin")?;
+        if let Err(e) = write_result {
+            // A broken pipe here means the sidecar died between the spawn and
+            // this request; without the captured stderr the only clue the user
+            // gets is "Failed to write newline". Report the real cause from
+            // the sidecar's own diagnostics and reap the dead process so the
+            // next request respawns it.
+            let tail = self.stderr_tail_summary().await;
+            log::error!("Sidecar request write failed: {}; {}", e, tail);
+            self.is_healthy.store(false, Ordering::SeqCst);
+            if let Err(cleanup_err) = self.shutdown().await {
+                log::error!("Failed to clean up dead sidecar: {}", cleanup_err);
+            }
+            return Err(anyhow!(
+                "Summary helper process stopped unexpectedly: {}; {}",
+                e,
+                tail
+            ));
         }
 
         // Read response from stdout with timeout
@@ -383,7 +481,14 @@ impl SidecarManager {
                 self.update_activity().await;
                 Ok(response)
             }
-            Ok(Err(e)) => Err(e),
+            Ok(Err(e)) => {
+                // The usual cause is a sidecar crash mid-request (e.g. a
+                // native fault during model load or generation); its stderr
+                // tail names the cause, so include it.
+                let tail = self.stderr_tail_summary().await;
+                self.is_healthy.store(false, Ordering::SeqCst);
+                Err(anyhow!("{}; {}", e, tail))
+            }
             Err(_) => {
                 // Timeout reached - shutdown sidecar to stop generation
                 log::error!("Request timeout after {:?}, shutting down sidecar", timeout);
@@ -413,6 +518,13 @@ impl SidecarManager {
         }
 
         Ok(line.trim().to_string())
+    }
+
+    /// The captured sidecar stderr tail as a one-line-friendly summary for
+    /// error messages (see `stderr_tail`).
+    async fn stderr_tail_summary(&self) -> String {
+        let tail = self.stderr_tail.lock().await;
+        format_stderr_tail(&tail)
     }
 
     /// Send ping to keep sidecar alive
@@ -587,6 +699,7 @@ impl SidecarManager {
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
             outdated_sidecar_warned: self.outdated_sidecar_warned.clone(),
+            stderr_tail: self.stderr_tail.clone(),
         };
 
         tokio::spawn(async move {
@@ -636,6 +749,7 @@ impl SidecarManager {
             current_model_path: self.current_model_path.clone(),
             idle_timeout_secs: self.idle_timeout_secs,
             outdated_sidecar_warned: self.outdated_sidecar_warned.clone(),
+            stderr_tail: self.stderr_tail.clone(),
         };
 
         tokio::spawn(async move {
@@ -701,6 +815,37 @@ fn pong_protocol_version(response: &serde_json::Value) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stderr_tail_summary_names_the_newest_lines() {
+        let mut tail = VecDeque::new();
+        tail.push_back("line one".to_string());
+        tail.push_back("line two".to_string());
+        let summary = format_stderr_tail(&tail);
+        assert_eq!(summary, "last sidecar output:\nline one\nline two");
+    }
+
+    #[test]
+    fn empty_stderr_tail_says_the_sidecar_stayed_silent() {
+        // The reported production symptom: a dead sidecar whose startup
+        // output was swallowed must still explain itself.
+        assert!(format_stderr_tail(&VecDeque::new()).contains("no diagnostics"));
+    }
+
+    #[test]
+    fn stderr_lines_are_truncated_at_char_boundaries() {
+        assert_eq!(truncate_stderr_line("short"), "short");
+        let long = "x".repeat(STDERR_LINE_CHARS + 10);
+        let truncated = truncate_stderr_line(&long);
+        assert_eq!(truncated.chars().count(), STDERR_LINE_CHARS + 1); // + ellipsis
+        assert!(truncated.ends_with('…'));
+
+        // A multibyte character straddling the cap must not panic.
+        let multibyte = "я".repeat(STDERR_LINE_CHARS);
+        let truncated = truncate_stderr_line(&multibyte);
+        assert!(truncated.ends_with('…'));
+        assert!(truncated.len() <= STDERR_LINE_CHARS + '…'.len_utf8());
+    }
 
     #[test]
     fn pong_without_protocol_means_an_outdated_sidecar() {
