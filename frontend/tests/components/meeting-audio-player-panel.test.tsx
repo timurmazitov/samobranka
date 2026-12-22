@@ -180,9 +180,11 @@ class FakeMediaElement {
   // (initial rate included) becomes observable.
   playbackRate = 0;
   calls: string[] = [];
+  playRejects = false;
   private listeners = new Map<string, Array<() => void>>();
   play(): Promise<void> {
     this.calls.push('play');
+    if (this.playRejects) return Promise.reject(new Error('play failed'));
     for (const l of this.listeners.get('play') ?? []) l();
     return Promise.resolve();
   }
@@ -198,6 +200,9 @@ class FakeMediaElement {
   removeEventListener(type: string, listener: () => void): void {
     const list = this.listeners.get(type) ?? [];
     this.listeners.set(type, list.filter(entry => entry !== listener));
+  }
+  dispatch(type: string): void {
+    for (const l of this.listeners.get(type) ?? []) l();
   }
 }
 
@@ -416,5 +421,223 @@ describe('meeting audio player speed group', () => {
 
     const buttons = playButton(view);
     expect(String(buttons[0].props.className)).not.toContain('hidden');
+  });
+});
+
+/** The panel's inline error message + retry button (ticket 06). */
+function retryButton(view: ReactTestRenderer) {
+  return view.root.findAll(
+    node =>
+      typeof node.type === 'string' &&
+      node.type === 'button' &&
+      textOf(node.props.children) === lookup('meetingDetails.player.retry'),
+  );
+}
+
+function textOf(node: any): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (node?.props?.children !== undefined) return textOf(node.props.children);
+  if (node?.children) return node.children.map(textOf).join('');
+  return '';
+}
+
+describe('meeting audio player failure lifecycle (ticket 06)', () => {
+  test('a failing resolve shows an inline message with retry instead of controls', async () => {
+    let fail = true;
+    const props = transcriptProps({
+      playerInvokeImpl: async () => {
+        if (fail) throw new Error('folder unavailable');
+        return '/meetings/a/audio.mp4';
+      },
+    });
+    const view = await renderPanel(props);
+
+    expect(panelNode(view)).toHaveLength(1);
+    expect(textOf(panelNode(view)[0].props.children)).toContain(
+      lookup('meetingDetails.player.error'),
+    );
+    // No dead play button while the file is broken.
+    expect(playButton(view)).toHaveLength(0);
+    const retries = retryButton(view);
+    expect(retries).toHaveLength(1);
+
+    // Retry re-resolves through the command and the controls come back.
+    fail = false;
+    await act(async () => {
+      retries[0].props.onClick();
+    });
+    expect(playButton(view)).toHaveLength(1);
+    expect(retryButton(view)).toHaveLength(0);
+  });
+
+  test('a media element error mid-playback swaps the controls for the message', async () => {
+    const created: FakeMediaElement[] = [];
+    const props = transcriptProps({
+      createPlayerMediaElement: () => {
+        const element = new FakeMediaElement();
+        created.push(element);
+        return element as any;
+      },
+    });
+    const view = await renderPanel(props);
+
+    const buttons = playButton(view);
+    expect(buttons).toHaveLength(1);
+    await act(async () => {
+      buttons[0].props.onClick();
+    });
+    expect(created).toHaveLength(1);
+
+    // The file vanishes / fails to decode: the element reports `error`.
+    await act(async () => {
+      created[0].dispatch('error');
+    });
+    expect(playButton(view)).toHaveLength(0);
+    expect(retryButton(view)).toHaveLength(1);
+    expect(textOf(panelNode(view)[0].props.children)).toContain(
+      lookup('meetingDetails.player.error'),
+    );
+
+    // Retry runs a fresh resolve and a fresh attempt to play.
+    await act(async () => {
+      retryButton(view)[0].props.onClick();
+    });
+    expect(created).toHaveLength(2);
+    expect(created[1].calls).toEqual(['play']);
+    expect(playButton(view)[0].props['aria-label']).toBe(lookup('meetingDetails.player.pause'));
+  });
+
+  test('a rejected play shows the message without any reaching for the element again', async () => {
+    const created: FakeMediaElement[] = [];
+    const props = transcriptProps({
+      createPlayerMediaElement: () => {
+        const element = new FakeMediaElement();
+        element.playRejects = true;
+        created.push(element);
+        return element as any;
+      },
+    });
+    const view = await renderPanel(props);
+
+    await act(async () => {
+      playButton(view)[0].props.onClick();
+    });
+    expect(playButton(view)).toHaveLength(0);
+    expect(retryButton(view)).toHaveLength(1);
+  });
+
+  test('switching meetings stops the old audio and re-attaches to the new one', async () => {
+    const created: FakeMediaElement[] = [];
+    const makeElement = () => {
+      const element = new FakeMediaElement();
+      created.push(element);
+      return element as any;
+    };
+    const view = await renderPanel(
+      transcriptProps({
+        meetingFolderPath: '/meetings/a',
+        playerInvokeImpl: async (_command, args) =>
+          args?.folderPath === '/meetings/a' ? '/meetings/a/audio.mp4' : null,
+        createPlayerMediaElement: makeElement,
+      }),
+    );
+    await act(async () => {
+      playButton(view)[0].props.onClick();
+    });
+    expect(created[0].calls).toEqual(['play']);
+
+    // The page remounts the panel per meeting (key={meetingId}); the folder
+    // change alone must already stop the old element and reset the panel.
+    await act(async () => {
+      view.update(
+        <TranscriptPanel
+          {...transcriptProps({
+            meetingFolderPath: '/meetings/b',
+            playerInvokeImpl: async (_command, args) =>
+              args?.folderPath === '/meetings/b' ? '/meetings/b/audio.mp4' : null,
+            createPlayerMediaElement: makeElement,
+          })}
+        />,
+      );
+    });
+    expect(created[0].calls).toEqual(['play', 'pause']);
+    // New meeting resolves through the command with its own folder.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(created).toHaveLength(2);
+    expect(created[1].src).toBe('asset://localhost/meetings/b/audio.mp4');
+    // Fresh element: never played, so the position is at the start.
+    expect(created[1].calls).toEqual([]);
+    expect(playButton(view)[0].props['aria-label']).toBe(lookup('meetingDetails.player.play'));
+  });
+
+  test('switching to a meeting without audio hides the panel', async () => {
+    const view = await renderPanel(
+      transcriptProps({
+        playerInvokeImpl: async (_command, args) =>
+          args?.folderPath === '/meetings/a' ? '/meetings/a/audio.mp4' : null,
+      }),
+    );
+    expect(panelNode(view)).toHaveLength(1);
+
+    await act(async () => {
+      view.update(
+        <TranscriptPanel
+          {...transcriptProps({
+            playerInvokeImpl: async () => null,
+          })}
+        />,
+      );
+    });
+    expect(panelNode(view)).toHaveLength(0);
+  });
+});
+
+describe('meeting audio player tab lifecycle (ticket 06)', () => {
+  // "Leaving the Transcript tab stops the sound" is wired through unmount:
+  // Radix TabsContent removes the inactive panel, taking the player subtree
+  // with it, and the hook's unmount cleanup pauses the element. The proof
+  // that a tab switch unmounts the panel belongs to
+  // tests/components/meeting-details-split-view.test.tsx ("switching tabs
+  // unmounts the inactive panel"); under `bun test` that whole mechanism
+  // depends on Radix Presence picking the real useLayoutEffect at module
+  // load, which earlier suites in the full run poison (their tab-switch
+  // tests are in the documented baseline failures). So this seam pins the
+  // half the player owns: when the transcript subtree is taken away while
+  // playing — exactly what the tab switch does — the sound stops and the
+  // panel goes with it.
+  test('taking the transcript panel away while playing stops the audio', async () => {
+    const created: FakeMediaElement[] = [];
+    const props = transcriptProps({
+      createPlayerMediaElement: () => {
+        const element = new FakeMediaElement();
+        created.push(element);
+        return element as any;
+      },
+    });
+    function TabHost({ showTranscript }: { showTranscript: boolean }) {
+      // Mirrors how the split view keeps only the active tab's subtree.
+      return <div>{showTranscript ? <TranscriptPanel {...props} /> : null}</div>;
+    }
+    await act(async () => {
+      renderer = create(<TabHost showTranscript />);
+    });
+    const view = renderer!;
+
+    await act(async () => {
+      playButton(view)[0].props.onClick();
+    });
+    expect(created).toHaveLength(1);
+    expect(created[0].calls).toEqual(['play']);
+
+    // Switch to Summary: the transcript subtree is removed.
+    await act(async () => {
+      view.update(<TabHost showTranscript={false} />);
+    });
+    // The unmount cleanup paused the element — no audio behind the Summary tab.
+    expect(created[0].calls).toEqual(['play', 'pause']);
+    expect(panelNode(view)).toHaveLength(0);
   });
 });
