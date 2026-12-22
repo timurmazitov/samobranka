@@ -3,7 +3,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 // Player hook seam (ticket 01, spec .scratch/meeting-audio-player): the hook
 // resolves the meeting's audio through `get_meeting_audio_path`, exposes the
-// asset URL on the media element it owns, and tracks play/pause. Everything
+// asset URL on the media element it owns, and tracks play/pause. Ticket 06
+// adds the failure lifecycle: a failing resolve, a media-element `error`
+// event, or a rejected `play()` flip the hook into an error state (the panel
+// shows an inline message + retry instead of controls), and `retry`
+// re-resolves the path through the command and tries to play again. Meeting
+// changes stop the previous element and start from a fresh one. Everything
 // Tauri-facing arrives through the hook's injectable seams (invokeImpl like
 // RetranscribeDialog's, createMediaElement for the missing HTMLMediaElement,
 // toAssetUrl for convertFileSrc), so this file registers NO module mocks: a
@@ -23,17 +28,26 @@ type Request = {
 
 /**
  * Records calls and event subscriptions; tests drive play/pause by hand.
- * `currentTime` is a plain property (ticket 03): a seek is an assignment the
- * test reads back, which is exactly the real element's seek seam.
+ * `currentTime` is a plain property: a seek is an assignment the test reads
+ * back, which is exactly the real element's seek seam (tickets 02–03).
  */
 class FakeMediaElement implements MeetingAudioMediaElement {
   src = '';
-  currentTime = 0;
+  // 0 is impossible on a real element: every assignment the hook makes
+  // (initial rate included) becomes observable.
+  playbackRate = 0;
   calls: string[] = [];
+  // Plain data mirrors HTMLMediaElement: NaN until "metadata" arrives, a
+  // directly assignable playback position the hook writes on seek.
+  currentTime = 0;
+  duration = NaN;
   private listeners = new Map<string, Array<() => void>>();
+
+  playRejects = false;
 
   play(): Promise<void> {
     this.calls.push('play');
+    if (this.playRejects) return Promise.reject(new Error('play failed'));
     this.dispatch('play');
     return Promise.resolve();
   }
@@ -77,11 +91,25 @@ const toAssetUrl = (filePath: string) => `asset://localhost${filePath}`;
 let state: ReturnType<typeof useMeetingAudioPlayer>;
 let renderer: ReactTestRenderer | undefined;
 
+// Fresh store per test: rate selection is app-memory state (no persist), so
+// each test starts from 1x; tests share one store instance across hook
+// instances to simulate the app-level singleton surviving a meeting switch.
+const { MeetingAudioPlaybackRateStore } = await import(
+  '../../src/lib/meeting-audio-playback-rate'
+);
+let rateStore: InstanceType<typeof MeetingAudioPlaybackRateStore>;
+
 function View({ folderPath }: { folderPath: string | null }) {
-  state = useMeetingAudioPlayer({ folderPath, invokeImpl, createMediaElement, toAssetUrl });
+  state = useMeetingAudioPlayer({
+    folderPath,
+    invokeImpl,
+    createMediaElement,
+    toAssetUrl,
+    playbackRateStore: rateStore,
+  });
   return (
     <output>
-      {String(state.hasAudio)}:{String(state.isPlaying)}
+      {String(state.hasAudio)}:{String(state.isPlaying)}:{String(state.error)}
     </output>
   );
 }
@@ -89,6 +117,7 @@ function View({ folderPath }: { folderPath: string | null }) {
 beforeEach(() => {
   requests.length = 0;
   created.length = 0;
+  rateStore = new MeetingAudioPlaybackRateStore();
   invokeImpl.mockClear();
   createMediaElement.mockClear();
 });
@@ -139,12 +168,15 @@ describe('meeting audio player hook', () => {
     expect(created).toHaveLength(0);
   });
 
-  test('a failing resolve degrades to no audio instead of a dead control', async () => {
+  test('a failing resolve surfaces the error state instead of a dead control', async () => {
+    // Ticket 06: an invoke failure is NOT silence — the panel must show an
+    // inline message with retry, so the hook reports it as `error`.
     await show('/meetings/a');
     await act(async () => {
       requests[0].reject(new Error('folder unavailable'));
     });
     expect(state.hasAudio).toBe(false);
+    expect(state.error).toBe(true);
     expect(created).toHaveLength(0);
   });
 
@@ -196,6 +228,66 @@ describe('meeting audio player hook', () => {
     expect(state.isPlaying).toBe(false);
   });
 
+  test('setting the playback rate puts it on the media element without restarting playback', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+
+    await act(async () => state.setPlaybackRate(1.5));
+    expect(created[0].playbackRate).toBe(1.5);
+    expect(state.playbackRate).toBe(1.5);
+    // The rate change rides the native playbackRate: the element is never
+    // restarted by the hook (the play/pause calls stay exactly the first play).
+    expect(created[0].calls).toEqual(['play']);
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('the hook starts at 1x and the element is born at the stored rate', async () => {
+    await show('/meetings/a');
+    expect(state.playbackRate).toBe(1);
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    expect(created[0].playbackRate).toBe(1);
+  });
+
+  test('the selected rate survives a meeting switch (shared app-memory store)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.setPlaybackRate(2));
+    expect(created[0].playbackRate).toBe(2);
+
+    // Meeting switch: the panel unmounts and remounts with a new folder
+    // (page.tsx remounts the tree per meeting); the store is the same
+    // app-level instance, so the next element must open at 2x, not 1x.
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    await show('/meetings/b');
+    await resolveRequest(requests.length - 1, '/meetings/b/audio.mp4');
+
+    expect(created).toHaveLength(2);
+    expect(created[1].playbackRate).toBe(2);
+    expect(state.playbackRate).toBe(2);
+  });
+
+  test('a new store resets the rate to 1x (app restart, no persist)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.setPlaybackRate(1.5));
+
+    // "Restarting the app" is a fresh store instance — the default export
+    // pattern (diarizationPassStore) holds the singleton only in memory.
+    const restarted = new MeetingAudioPlaybackRateStore();
+    expect(restarted.getRate()).toBe(1);
+
+    // The hook on the restarted store ignores the previous session's choice.
+    await act(async () => renderer!.unmount());
+    renderer = undefined;
+    rateStore = restarted;
+    await show('/meetings/a');
+    await resolveRequest(requests.length - 1, '/meetings/a/audio.mp4');
+    expect(state.playbackRate).toBe(1);
+    expect(created[1].playbackRate).toBe(1);
+  });
+
   test('unmounting pauses the element (leaving the tab stops the sound)', async () => {
     await show('/meetings/a');
     await resolveRequest(0, '/meetings/a/audio.mp4');
@@ -206,5 +298,243 @@ describe('meeting audio player hook', () => {
       renderer = undefined;
     });
     expect(created[0].calls).toEqual(['play', 'pause']);
+  });
+
+  // Ticket 02 (time scale): duration arrives from loadedmetadata, currentTime
+  // follows the element position on timeupdate, and seek moves the element —
+  // continuing playback when it was playing (spec stories 3 and 4).
+  test('duration is unknown until the element reports loadedmetadata', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    expect(state.duration).toBe(null);
+
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+    expect(state.duration).toBe(754);
+  });
+
+  test('currentTime follows the element position on timeupdate', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    expect(state.currentTime).toBe(0);
+
+    await act(async () => {
+      created[0].currentTime = 42.5;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.currentTime).toBe(42.5);
+  });
+
+  test('seek moves the element position without starting playback', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+
+    await act(async () => state.seek(120));
+    expect(created[0].currentTime).toBe(120);
+    expect(state.currentTime).toBe(120);
+    expect(created[0].calls).toEqual([]);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('seeking during playback keeps playing from the new position', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    expect(state.isPlaying).toBe(true);
+
+    await act(async () => state.seek(300));
+    expect(created[0].currentTime).toBe(300);
+    expect(state.isPlaying).toBe(true);
+    // No pause around the seek: the element keeps playing through it.
+    expect(created[0].calls).toEqual(['play']);
+  });
+
+  test('seek clamps to the media boundaries', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+
+    await act(async () => state.seek(9999));
+    expect(created[0].currentTime).toBe(754);
+
+    await act(async () => state.seek(-10));
+    expect(created[0].currentTime).toBe(0);
+  });
+
+  test('seekBy nudges the position by relative seconds (the keyboard seam)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+      created[0].currentTime = 100;
+      created[0].dispatch('timeupdate');
+    });
+
+    await act(async () => state.seekBy(5));
+    expect(created[0].currentTime).toBe(105);
+
+    await act(async () => state.seekBy(-5));
+    expect(created[0].currentTime).toBe(100);
+
+    // Clamping keeps the helper keyboard-safe at both ends of the track.
+    await act(async () => state.seekBy(-1000));
+    expect(created[0].currentTime).toBe(0);
+  });
+
+  test('a meeting switch resets the time scale with the element', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+    await act(async () => state.play());
+    await act(async () => {
+      created[0].currentTime = 300;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.currentTime).toBe(300);
+    expect(state.duration).toBe(754);
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    await resolveRequest(1, '/meetings/b/audio.mp4');
+    expect(state.isPlaying).toBe(false);
+    expect(state.currentTime).toBe(0);
+    expect(state.duration).toBe(null);
+  });
+});
+
+describe('meeting audio player failure lifecycle (ticket 06)', () => {
+  test('retry re-resolves the path through the command and plays again', async () => {
+    await show('/meetings/a');
+    await act(async () => {
+      requests[0].reject(new Error('folder unavailable'));
+    });
+    expect(state.error).toBe(true);
+
+    await act(async () => {
+      state.retry();
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].command).toBe('get_meeting_audio_path');
+    expect(requests[1].args).toEqual({ folderPath: '/meetings/a' });
+
+    await resolveRequest(1, '/meetings/a/audio.mp4');
+    expect(state.error).toBe(false);
+    expect(state.hasAudio).toBe(true);
+    expect(created).toHaveLength(1);
+    // Retry attempts to play again, not just to resolve.
+    expect(created[0].calls).toEqual(['play']);
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('a media element error flips playing to the error state', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    expect(state.isPlaying).toBe(true);
+
+    // Decode error / file vanished mid-playback: the element reports `error`.
+    await act(async () => {
+      created[0].dispatch('error');
+    });
+    expect(state.error).toBe(true);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('a rejected play flips the state to error', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    created[0].playRejects = true;
+
+    await act(async () => {
+      await state.play();
+    });
+    expect(state.error).toBe(true);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('a retry that finds no file keeps the error visible', async () => {
+    await show('/meetings/a');
+    await act(async () => {
+      requests[0].reject(new Error('boom'));
+    });
+    expect(state.error).toBe(true);
+
+    await act(async () => {
+      state.retry();
+    });
+    await resolveRequest(1, null);
+    // The user is looking at a failed playback; going silent now would hide
+    // the failure. The message stays with its retry button.
+    expect(state.error).toBe(true);
+    expect(state.hasAudio).toBe(false);
+    expect(created).toHaveLength(0);
+  });
+
+  test('switching meetings stops the old element and starts fresh for the new one', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+    expect(state.isPlaying).toBe(true);
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    // The old element is stopped and the stale panel state clears.
+    expect(created[0].calls).toEqual(['play', 'pause']);
+    expect(state.isPlaying).toBe(false);
+    expect(state.hasAudio).toBe(false);
+
+    // A new resolve runs for the new folder and owns a new element; the
+    // fresh element starts at position 0 and never played (position reset).
+    expect(requests).toHaveLength(2);
+    expect(requests[1].args).toEqual({ folderPath: '/meetings/b' });
+    await resolveRequest(1, '/meetings/b/audio.mp4');
+    expect(state.hasAudio).toBe(true);
+    expect(created).toHaveLength(2);
+    expect(created[1].src).toBe('asset://localhost/meetings/b/audio.mp4');
+    expect(created[1].calls).toEqual([]);
+  });
+
+  test('switching to a meeting without audio hides the panel', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => state.play());
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    await resolveRequest(1, null);
+    expect(state.hasAudio).toBe(false);
+    expect(state.isPlaying).toBe(false);
+    expect(state.error).toBe(false);
+  });
+
+  test('switching meetings clears the previous meeting error', async () => {
+    await show('/meetings/a');
+    await act(async () => {
+      requests[0].reject(new Error('boom'));
+    });
+    expect(state.error).toBe(true);
+
+    await act(async () => {
+      renderer!.update(<View folderPath="/meetings/b" />);
+    });
+    expect(state.error).toBe(false);
+    await resolveRequest(1, '/meetings/b/audio.mp4');
+    expect(state.hasAudio).toBe(true);
   });
 });

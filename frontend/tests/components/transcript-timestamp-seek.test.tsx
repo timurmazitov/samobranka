@@ -18,6 +18,7 @@ const originals = {
   popover: { ...(await import('../../src/components/ui/popover')) },
   dialog: { ...(await import('../../src/components/ui/dialog')) },
   dropdownMenu: { ...(await import('../../src/components/ui/dropdown-menu')) },
+  slider: { ...(await import('../../src/components/ui/slider')) },
   config: { ...(await import('../../src/contexts/ConfigContext')) },
   motion: { ...(await import('framer-motion')) },
   virtual: { ...(await import('@tanstack/react-virtual')) },
@@ -61,6 +62,30 @@ mock.module('../../src/components/ui/dropdown-menu', () => ({
   DropdownMenuCheckboxItem: Container,
   DropdownMenuRadioItem: Container,
   DropdownMenuRadioGroup: Container,
+}));
+
+// Radix Slider measures its track through DOM refs (absent under
+// react-test-renderer); the same stand-in meeting-audio-player-panel.test.tsx
+// gives it, so the panel row renders and the row-click behavior stays the
+// only thing under test here.
+mock.module('../../src/components/ui/slider', () => ({
+  Slider: ({ value, max, step, disabled, 'aria-label': ariaLabel, onValueChange, onValueCommit, className }: any) => (
+    <div
+      role="slider"
+      {...{
+        'aria-label': ariaLabel,
+        'aria-valuemax': max,
+        'data-disabled': disabled ? '' : undefined,
+        className,
+        value,
+        max,
+        step,
+        disabled,
+        onValueChange,
+        onValueCommit,
+      }}
+    />
+  ),
 }));
 
 // The retranscribe dialog inside the transcript button group reads the config
@@ -140,6 +165,7 @@ afterAll(() => {
   mock.module('../../src/components/ui/popover', () => originals.popover);
   mock.module('../../src/components/ui/dialog', () => originals.dialog);
   mock.module('../../src/components/ui/dropdown-menu', () => originals.dropdownMenu);
+  mock.module('../../src/components/ui/slider', () => originals.slider);
   mock.module('../../src/contexts/ConfigContext', () => originals.config);
   mock.module('framer-motion', () => originals.motion);
   mock.module('@tanstack/react-virtual', () => originals.virtual);
