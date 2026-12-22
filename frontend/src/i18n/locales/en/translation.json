@@ -1202,7 +1202,9 @@
     },
     "player": {
       "play": "Play",
-      "pause": "Pause"
+      "pause": "Pause",
+      "speed": "Playback speed",
+      "speedTooltip": "Play at {{rate}}"
     }
   },
   "transcription": {

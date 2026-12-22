@@ -5,6 +5,10 @@ import { useTranslation } from 'react-i18next';
 import '@/i18n';
 import { Button } from '@/components/ui/button';
 import {
+  MEETING_AUDIO_PLAYBACK_RATES,
+  type MeetingAudioPlaybackRateStore,
+} from '@/lib/meeting-audio-playback-rate';
+import {
   useMeetingAudioPlayer,
   type MeetingAudioMediaElement,
 } from '@/hooks/useMeetingAudioPlayer';
@@ -16,6 +20,8 @@ interface MeetingAudioPlayerPanelProps {
   invokeImpl?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
   createMediaElement?: () => MeetingAudioMediaElement;
   toAssetUrl?: (filePath: string) => string;
+  /** Rate-store seam (diarizationPassStore pattern), forwarded to the hook. */
+  playbackRateStore?: MeetingAudioPlaybackRateStore;
 }
 
 /**
@@ -24,8 +30,9 @@ interface MeetingAudioPlayerPanelProps {
  * pinned to the bottom of the transcript panel, floating over the
  * additional-context field while the transcript text scrolls beneath it.
  *
- * Ticket 01 ships the play/pause control only; time labels, the seek slider
- * and the speed group arrive with the later player tickets in the same row.
+ * Ticket 01 ships the play/pause control; ticket 05 adds the speed group
+ * (1x | 1.5x | 2x); time labels and the seek slider arrive with the later
+ * player tickets in the same row.
  *
  * The panel is invisible until the meeting's audio file resolves through
  * `get_meeting_audio_path` (hook contract): no folder, no file, or a failed
@@ -36,9 +43,16 @@ export function MeetingAudioPlayerPanel({
   invokeImpl,
   createMediaElement,
   toAssetUrl,
+  playbackRateStore,
 }: MeetingAudioPlayerPanelProps) {
   const { t } = useTranslation();
-  const player = useMeetingAudioPlayer({ folderPath, invokeImpl, createMediaElement, toAssetUrl });
+  const player = useMeetingAudioPlayer({
+    folderPath,
+    invokeImpl,
+    createMediaElement,
+    toAssetUrl,
+    playbackRateStore,
+  });
 
   if (!player.hasAudio) return null;
 
@@ -58,6 +72,35 @@ export function MeetingAudioPlayerPanel({
       >
         {player.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
       </Button>
+
+      {/* Speed group (ticket 05): one row of the three native-rate choices
+          (pitch preserved; the WebView's own playbackRate, no custom
+          time-stretch). The selection lives in the app-memory store, so the
+          next meeting opens at the same speed. `hidden @[22rem]:flex`
+          collapses it last on a narrow panel (the repo's secondary-control
+          breakpoint in this @container): play and the time scale stay
+          usable at widths where the group is already gone. */}
+      <div
+        role="group"
+        aria-label={t('meetingDetails.player.speed')}
+        className="hidden items-center gap-1 @[22rem]:flex"
+      >
+        {MEETING_AUDIO_PLAYBACK_RATES.map(rate => (
+          <Button
+            key={rate}
+            type="button"
+            size="sm"
+            variant={player.playbackRate === rate ? 'secondary' : 'ghost'}
+            className="px-2 text-xs"
+            aria-pressed={player.playbackRate === rate}
+            aria-label={t('meetingDetails.player.speedTooltip', { rate: `${rate}x` })}
+            title={t('meetingDetails.player.speedTooltip', { rate: `${rate}x` })}
+            onClick={() => player.setPlaybackRate(rate)}
+          >
+            {`${rate}x`}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }
