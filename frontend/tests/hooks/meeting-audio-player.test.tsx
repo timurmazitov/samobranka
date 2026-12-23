@@ -525,6 +525,206 @@ describe('meeting audio player time subscription', () => {
 });
 
 
+// Speaker voice preview (spec .scratch/speaker-voice-preview, ticket 02):
+// «воспроизвести отрезок [start, end)» — a bounded window on the SAME media
+// element the hook already owns. A segment pauses the current playback and
+// starts at `start`, forces 1x without touching the meeting's stored rate,
+// auto-pauses at `end` on the time ticks, and any regular play/seek/seekBy/
+// seekTo clears the boundary (the boundary is transient, never persisted).
+describe('meeting audio player segment playback (speaker cue, ticket 02)', () => {
+  // Shared setup: resolve the audio, load metadata, and have the meeting
+  // playing at a non-default rate before the cue starts.
+  async function playingMeeting(rate: number) {
+    await show('/meetings/a');
+    await resolveRequest(0, '/meetings/a/audio.mp4');
+    await act(async () => {
+      created[0].duration = 754;
+      created[0].dispatch('loadedmetadata');
+    });
+    if (rate !== 1) await act(async () => state.setPlaybackRate(rate));
+    await act(async () => state.play());
+  }
+
+  test('a segment pauses the current playback and starts playing at start', async () => {
+    await playingMeeting(1);
+    expect(state.isPlaying).toBe(true);
+
+    await act(async () => state.playSegment(10, 20));
+    // The running meeting stops, the element seeks to the cue start, and the
+    // cue plays on the same element the hook already owns.
+    expect(created[0].calls).toEqual(['play', 'pause', 'play']);
+    expect(created[0].currentTime).toBe(10);
+    expect(state.isPlaying).toBe(true);
+    expect(state.currentTime).toBe(10);
+  });
+
+  test('a segment is inert while the player has no audio', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, null);
+    expect(state.hasAudio).toBe(false);
+
+    await act(async () => state.playSegment(10, 20));
+    // No element, no calls, nothing playing: the hook is the one that knows
+    // the player is inactive, so the seam refuses instead of failing.
+    expect(created).toHaveLength(0);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('reaching the segment end auto-pauses at the end position', async () => {
+    await playingMeeting(1);
+
+    await act(async () => state.playSegment(10, 20));
+    // A tick still inside the window keeps playing.
+    await act(async () => {
+      created[0].currentTime = 19.5;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+    expect(created[0].calls).toEqual(['play', 'pause', 'play']);
+
+    // Crossing `end` on the ticks stops the playback right at the boundary.
+    await act(async () => {
+      created[0].currentTime = 20;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(false);
+    expect(created[0].calls).toEqual(['play', 'pause', 'play', 'pause']);
+    expect(created[0].currentTime).toBe(20);
+    expect(state.currentTime).toBe(20);
+  });
+
+  test('a segment plays at 1x while the meeting rate stays selected, and regular play restores it', async () => {
+    await playingMeeting(2);
+    expect(created[0].playbackRate).toBe(2);
+
+    await act(async () => state.playSegment(10, 20));
+    // The cue is 1x on the element...
+    expect(created[0].playbackRate).toBe(1);
+    // ...but the meeting's remembered rate is untouched in the store (spec
+    // story 9: the cue never rewrites the user's speed choice).
+    expect(state.playbackRate).toBe(2);
+    expect(rateStore.getRate()).toBe(2);
+
+    // A regular play restores the remembered rate on the live element.
+    await act(async () => state.play());
+    expect(created[0].playbackRate).toBe(2);
+  });
+
+  test('a regular play after the segment end continues past it without a stop boundary', async () => {
+    await playingMeeting(1);
+    await act(async () => state.playSegment(10, 20));
+    await act(async () => {
+      created[0].currentTime = 20;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(false);
+
+    // Story 13: resuming the meeting from the cue's pause runs to the end of
+    // the recording — the old cue end no longer stops anything.
+    await act(async () => state.play());
+    await act(async () => {
+      created[0].currentTime = 25;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+    expect(created[0].calls).toEqual(['play', 'pause', 'play', 'pause', 'play']);
+  });
+
+  test('a regular play during a segment clears the boundary and runs to the end', async () => {
+    await playingMeeting(1);
+    await act(async () => state.playSegment(10, 20));
+
+    // Story 14: any regular play drops the boundary immediately.
+    await act(async () => state.play());
+    await act(async () => {
+      created[0].currentTime = 21;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('seek and seekBy clear the boundary', async () => {
+    await playingMeeting(1);
+    await act(async () => state.playSegment(10, 20));
+
+    // Slider scrub (seek): past the old end, no auto-pause.
+    await act(async () => state.seek(120));
+    await act(async () => {
+      created[0].currentTime = 130;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+
+    // Keyboard nudge (seekBy) from a fresh segment does the same.
+    await act(async () => state.playSegment(50, 60));
+    await act(async () => state.seekBy(15));
+    await act(async () => {
+      created[0].currentTime = 70;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('seekTo (the segment timestamp click) clears the boundary', async () => {
+    await playingMeeting(1);
+    await act(async () => state.playSegment(10, 20));
+
+    // The row timestamp click (ticket 03's seam): plays from the timestamp
+    // without the cue boundary, same rule as play and seek.
+    await act(async () => state.seekTo(300));
+    await act(async () => {
+      created[0].currentTime = 310;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('a new segment switches to the new window in one call', async () => {
+    await playingMeeting(1);
+    await act(async () => state.playSegment(10, 20));
+
+    // Comparing voices in one click: the same call re-arms the element on the
+    // other cue's window — pause the old cue, seek, play.
+    await act(async () => state.playSegment(100, 110));
+    expect(created[0].calls).toEqual(['play', 'pause', 'play', 'pause', 'play']);
+    expect(created[0].currentTime).toBe(100);
+    expect(state.isPlaying).toBe(true);
+
+    // The old end no longer stops the new window...
+    await act(async () => {
+      created[0].currentTime = 105;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+
+    // ...and the new end stops it.
+    await act(async () => {
+      created[0].currentTime = 110;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(false);
+    expect(created[0].currentTime).toBe(110);
+  });
+
+  test('stopSegment pauses and leaves the segment mode', async () => {
+    await playingMeeting(1);
+    await act(async () => state.playSegment(10, 20));
+
+    // Closing the speakers panel: pause and exit segment mode in one call.
+    await act(async () => state.stopSegment());
+    expect(state.isPlaying).toBe(false);
+    expect(created[0].calls).toEqual(['play', 'pause', 'play', 'pause']);
+
+    // The next regular play runs the meeting without the old stop boundary.
+    await act(async () => state.play());
+    await act(async () => {
+      created[0].currentTime = 25;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+  });
+});
+
 describe('meeting audio player failure lifecycle (ticket 06)', () => {
   test('retry re-resolves the path through the command and plays again', async () => {
     await show('/meetings/a');

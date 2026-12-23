@@ -99,6 +99,22 @@ export interface MeetingAudioPlayerState {
   playbackRate: number;
   /** Remembers the rate and applies it to the live element immediately. */
   setPlaybackRate: (rate: number) => void;
+  /**
+   * Play the bounded segment `[startSeconds, endSeconds)` on the same element
+   * (speaker voice preview, spec .scratch/speaker-voice-preview ticket 02):
+   * pauses the current playback, seeks to `startSeconds`, forces 1x for the
+   * segment's duration (the meeting's stored rate is untouched and returns on
+   * the next regular play), and auto-pauses at `endSeconds` on the time
+   * ticks. Calling it again switches to the new window in one step; the
+   * regular play/seek/seekBy/seekTo doors clear the boundary. Inert while the
+   * player has no audio — the hook is the one that knows.
+   */
+  playSegment: (startSeconds: number, endSeconds: number) => void;
+  /**
+   * Pause and leave segment mode in one call (closing the speakers panel):
+   * afterwards a regular play runs the meeting without the stop boundary.
+   */
+  stopSegment: () => void;
   /** Re-resolve the path through the command and attempt to play again. */
   retry: () => void;
 }
@@ -192,6 +208,14 @@ export function useMeetingAudioPlayer({
   const rateRef = useRef(playbackRate);
   rateRef.current = playbackRate;
 
+  // The segment seam (speaker voice preview, spec .scratch/speaker-voice-preview
+  // ticket 02): the pending auto-pause boundary in seconds, or null in normal
+  // playback. A ref, not state — the boundary is checked on the tick path,
+  // where a render is exactly what the tick rule forbids, and no label reads
+  // it. The transient property of the CURRENT element: the resolve effect's
+  // reset drops it together with the element it bounded.
+  const segmentEndRef = useRef<number | null>(null);
+
   // Resolve the audio file, then own the media element for as long as this
   // meeting's panel is mounted. One effect covers both halves so the element
   // only ever exists with a resolved path, and every meeting change (or
@@ -215,6 +239,16 @@ export function useMeetingAudioPlayer({
       // positions, every tick; the consumer only reacts at segment
       // boundaries, so the list itself never renders from these.
       publishTime(element.currentTime);
+      // Segment auto-pause (speaker voice preview, ticket 02): the tick that
+      // reaches `end` stops the cue right on the boundary. The boundary is
+      // cleared before pausing so no later tick re-fires the pause, and the
+      // pause reaches isPlaying through the element's own `pause` event (the
+      // authoritative source, the same as every other stop door).
+      const end = segmentEndRef.current;
+      if (end !== null && element.currentTime >= end) {
+        segmentEndRef.current = null;
+        element.pause();
+      }
     };
     const onLoadedMetadata = () => {
       if (element) setDuration(element.duration);
@@ -241,6 +275,9 @@ export function useMeetingAudioPlayer({
     setIsPlaying(false);
     setError(false);
     setCurrentTime(0);
+    // A retired attempt's segment boundary must not stop the new meeting's
+    // playback (or a retry's) — the boundary belongs to the old element.
+    segmentEndRef.current = null;
     // The list follows the panel's state out-of-React (ticket 04), so the
     // reset must reach it too: without this a row of the previous meeting
     // would stay highlighted under the new one until the first tick.
@@ -317,6 +354,15 @@ export function useMeetingAudioPlayer({
   }, []);
 
   const play = useCallback(() => {
+    const element = elementRef.current;
+    if (element) {
+      // A regular play is a boundary-clearing door (spec story 14) and puts
+      // the remembered rate back on the live element after a cue forced 1x
+      // (spec story 9: the store never changed, so the element is all there
+      // is to restore; the rate-sync effect stays quiet while the store is).
+      segmentEndRef.current = null;
+      element.playbackRate = rateRef.current;
+    }
     attemptPlay();
   }, [attemptPlay]);
 
@@ -324,8 +370,12 @@ export function useMeetingAudioPlayer({
   // for the next meeting) and here, immediately on a live element — a native
   // playbackRate assignment takes effect mid-playback without restart
   // (ticket 05). This also covers a rate change from any other subscriber.
+  // While a segment is live its forced 1x wins (ticket 02): a rate change
+  // from elsewhere must not undo the cue's speed, and the regular play (or
+  // the next store change after the cue) restores the remembered rate.
   useEffect(() => {
-    if (elementRef.current) elementRef.current.playbackRate = playbackRate;
+    if (!elementRef.current || segmentEndRef.current !== null) return;
+    elementRef.current.playbackRate = playbackRate;
   }, [playbackRate]);
 
   const setPlaybackRate = useCallback(
@@ -341,22 +391,30 @@ export function useMeetingAudioPlayer({
 
   // The panel's single button: start when stopped, stop when playing. The
   // play/pause state itself stays event-driven (the element is authoritative).
+  // Starting goes through `play` (ticket 02): the button is a regular play
+  // door too, so it clears a pending segment boundary and restores the
+  // remembered rate after a cue forced 1x.
   const toggle = useCallback(() => {
     if (isPlaying) {
       elementRef.current?.pause();
     } else {
-      attemptPlay();
+      play();
     }
-  }, [isPlaying, attemptPlay]);
+  }, [isPlaying, play]);
 
   // Assigning currentTime is the whole seek (HTML audio streams through the
   // asset protocol with Range requests); a playing element keeps playing from
   // the new position — the element's `timeupdate`/play events stay the source
   // of truth, so no optimistic state here beyond the immediate label update.
+  // A seek is also a boundary-clearing door (ticket 02, spec story 14): the
+  // slider, the keyboard nudge below, and the row timestamp click (seekTo)
+  // all come through here, so dropping the pending segment end once covers
+  // every seek seam.
   const seek = useCallback(
     (seconds: number) => {
       const element = elementRef.current;
       if (!element) return;
+      segmentEndRef.current = null;
       const upper = Number.isFinite(element.duration) ? element.duration : seconds;
       const position = Math.min(Math.max(seconds, 0), upper);
       element.currentTime = position;
@@ -392,10 +450,49 @@ export function useMeetingAudioPlayer({
       const element = elementRef.current;
       if (!element) return;
       seek(seconds);
+      // Same door as play (ticket 02): the click starts normal playback, so
+      // the meeting's remembered rate comes back to the live element — a cue
+      // must not leave the timestamp clicks stuck at its forced 1x.
+      element.playbackRate = rateRef.current;
       attemptPlay();
     },
     [seek, attemptPlay],
   );
+
+  // «Воспроизвести отрезок [start, end)» (speaker voice preview, ticket 02):
+  // the bounded window on the hook's own element. Pause first (only one audio
+  // stream sounds), then the clamped seek through the regular door — so the
+  // ticking time keeps flowing through subscribeTime/publishActivity and the
+  // transcript highlight and autoscroll follow the cue unchanged (spec story
+  // 20) — then the forced 1x: the meeting's stored rate is NOT touched (spec
+  // story 9), only the element's native rate, and `play`/`seekTo` restore it.
+  // The armed `end` auto-pauses on the next tick reaching it (see
+  // onTimeUpdate). Calling this again with a new window is the one-call
+  // switch for comparing speakers (spec story 16): the fresh pause/seek/1x
+  // re-arm overwrites the pending boundary. Without audio there is no element
+  // — the seam refuses, exactly like play; the hook is the one that knows.
+  const playSegment = useCallback(
+    (startSeconds: number, endSeconds: number) => {
+      const element = elementRef.current;
+      if (!element) return;
+      element.pause();
+      seek(startSeconds);
+      element.playbackRate = 1;
+      segmentEndRef.current = endSeconds;
+      attemptPlay();
+    },
+    [seek, attemptPlay],
+  );
+
+  // The closing door for the speakers panel (spec stop-условия): pause and
+  // leave segment mode together, so no sound stays behind a closed panel and
+  // the next regular play runs the meeting with no stop boundary.
+  const stopSegment = useCallback(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    segmentEndRef.current = null;
+    element.pause();
+  }, []);
 
   const retry = useCallback(() => {
     setAttempt((n) => n + 1);
@@ -417,6 +514,8 @@ export function useMeetingAudioPlayer({
     subscribeActivity,
     playbackRate,
     setPlaybackRate,
+    playSegment,
+    stopSegment,
     retry,
   };
 }
