@@ -405,7 +405,7 @@ function directoryCalls() {
 interface PickerOption {
   /** The option's own label, without the "which speaker holds it" hint. */
   text: string;
-  /** The speaker that holds this name, when the option is blocked. */
+  /** The speaker that currently holds this name, when another row does. */
   owner: string | null;
   /** cmdk marks a disabled item aria-disabled and drops its select handler. */
   disabled: boolean;
@@ -748,7 +748,71 @@ test('a saved name is in the list on the next open, because the directory is re-
 
 // --- Names already taken by another speaker ------------------------------
 
-test('a name assigned to another speaker is listed but not selectable, and names its owner', async () => {
+test('choosing a name another row holds hands the person over in one atomic save', async () => {
+  speakers = [
+    { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
+    { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
+  ];
+  directory = ['Alex', 'Zoe'];
+
+  const instance = await render();
+  await openPanel(instance);
+
+  // The held name is selectable now — the old blocking rule is gone — while
+  // the owner hint still says who holds it (spec stories 10, 21).
+  const alex = pickerOptionEntries(instance, 'speaker_1').find((option) =>
+    option.text.includes('Alex'),
+  );
+  expect(alex).toBeDefined();
+  expect(alex!.disabled).toBeFalse();
+  expect(alex!.owner).toBe('Speaker 1');
+  expect(String(alex!.className ?? '')).not.toContain('opacity-50');
+
+  await clickOption(instance, 'speaker_1', 'Alex');
+
+  // One save carries the whole hand-over: the person moves to the chosen row
+  // and its previous holder is released to null in the same batch, so the
+  // backend's resulting-state check accepts the swap and the person keeps its
+  // identity — no orphan window between two separate calls (story 9).
+  expect(assignCalls()).toEqual([
+    [
+      'api_assign_meeting_speakers',
+      {
+        meetingId: 'meeting-a',
+        assignments: [
+          { label: 'speaker_1', name: 'Alex' },
+          { label: 'speaker_0', name: null },
+        ],
+      },
+    ],
+  ]);
+  // The command double accepted the swap; both rows show the new truth.
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('Alex');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('No name');
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(1);
+});
+
+test('a refused hand-over rolls both rows back — nobody loses a name the backend kept', async () => {
+  speakers = [
+    { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
+    { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
+  ];
+  directory = ['Alex', 'Zoe'];
+  assignError = 'database is locked';
+
+  const instance = await render();
+  await openPanel(instance);
+  await clickOption(instance, 'speaker_1', 'Alex');
+
+  // The batch carried the assignment and the release; the refusal means the
+  // backend kept the old state, so both rows return to their last saved names.
+  expect(assignCalls()).toHaveLength(1);
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('No name');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Alex');
+  expect(text(instance)).toContain('database is locked');
+});
+
+test('a name another speaker holds stays listed, enabled, and names its owner', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -762,17 +826,14 @@ test('a name assigned to another speaker is listed but not selectable, and names
     option.text.includes('Alex'),
   );
 
-  // Still listed, genuinely non-selectable, and it says who holds the name.
+  // Still listed, now selectable (choosing it hands the person over — the
+  // save itself is asserted by the hand-over test), and it says who holds it.
   expect(alex).toBeDefined();
-  expect(alex!.disabled).toBeTrue();
+  expect(alex!.disabled).toBeFalse();
   expect(alex!.owner).toBe('Speaker 1');
-
-  // Disabled means disabled: clicking it saves nothing.
-  await clickButton(speakerRow(instance, 'speaker_1'), 'Alex');
-  expect(assignCalls()).toHaveLength(0);
 });
 
-test('an unavailable name is visually distinct from an available one', async () => {
+test('a held name is styled like an available one — the owner hint is the only marker', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -786,10 +847,10 @@ test('an unavailable name is visually distinct from an available one', async () 
   const alex = options.find((option) => option.text.includes('Alex'))!;
   const zoe = options.find((option) => option.text.includes('Zoe'))!;
 
-  // The unavailable row is greyed out; the available one is not.
-  expect(alex.className).not.toBe(zoe.className);
-  expect(String(alex.className)).toContain('opacity-50');
-  expect(String(zoe.className ?? '')).not.toContain('opacity-50');
+  // Nothing is greyed out anymore: the hand-over is a normal choice, and only
+  // the owner hint distinguishes a held name from a free one.
+  expect(alex.className).toBe(zoe.className);
+  expect(String(alex.className ?? '')).not.toContain('opacity-50');
 });
 
 test('the speaker that holds a name keeps it selectable', async () => {
@@ -809,7 +870,7 @@ test('the speaker that holds a name keeps it selectable', async () => {
   expect(own!.owner).toBeNull();
 });
 
-test('a name can move between two rows once the first row lets it go', async () => {
+test('free-then-assign still works and carries no spurious release', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -819,19 +880,20 @@ test('a name can move between two rows once the first row lets it go', async () 
   const instance = await render();
   await openPanel(instance);
 
-  const blockedFor = (label: string) =>
+  const heldByOther = (label: string) =>
     pickerOptionEntries(instance, label).find((option) =>
       option.text.includes('Alex'),
-    )!.disabled;
+    )!.owner;
 
-  expect(blockedFor('speaker_1')).toBeTrue();
+  // The held name is selectable from the start and names its owner.
+  expect(heldByOther('speaker_1')).toBe('Speaker 1');
 
-  // Ownership follows the rows' current names, not only what was loaded: once
-  // speaker_0 moves to Zoe — a save that settles at once — speaker_1 may take
-  // Alex. Under the picker's blocking rule this is two instant saves, the
-  // free-then-assign pair the one-click hand-over (a later ticket) replaces.
+  // The manual two-step still works: speaker_0 moves to Zoe, then speaker_1
+  // takes the now-free Alex. Because Alex is free when speaker_1 chooses it,
+  // each save is a single assignment — no auto-release is attached to a name
+  // nobody holds (it would free a row the user never touched).
   await clickButton(speakerRow(instance, 'speaker_0'), 'Zoe');
-  expect(blockedFor('speaker_1')).toBeFalse();
+  expect(heldByOther('speaker_1')).toBeNull();
 
   await clickButton(speakerRow(instance, 'speaker_1'), 'Alex');
 
@@ -847,7 +909,7 @@ test('a name can move between two rows once the first row lets it go', async () 
   ]);
 });
 
-test('blocked names still filter and keep the alphabetical order', async () => {
+test('a still-held name stays enabled and keeps the alphabetical order while filtering', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: 'Мария', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -864,7 +926,7 @@ test('blocked names still filter and keep the alphabetical order', async () => {
     'Мария',
     'Alex',
   ]);
-  const blocked = (option: { text: string }) => option.text.includes('Мария');
+  const held = (option: { text: string }) => option.text.includes('Мария');
 
   await typeName(instance, 'speaker_1', 'ма');
   expect(pickerOptions(instance, 'speaker_1')).toEqual([
@@ -873,12 +935,12 @@ test('blocked names still filter and keep the alphabetical order', async () => {
     'Максим',
     'Мария',
   ]);
-  expect(
-    pickerOptionEntries(instance, 'speaker_1').filter(blocked)[0]!.disabled,
-  ).toBeTrue();
+  const maria = pickerOptionEntries(instance, 'speaker_1').filter(held)[0]!;
+  expect(maria.disabled).toBeFalse();
+  expect(maria.owner).toBe('Speaker 1');
 });
 
-test('occupancy ignores case and surrounding whitespace, including Cyrillic', async () => {
+test('occupancy (the owner hint) ignores case and surrounding whitespace, including Cyrillic', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: '  АЛЕКС ', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -891,7 +953,8 @@ test('occupancy ignores case and surrounding whitespace, including Cyrillic', as
   const alex = pickerOptionEntries(instance, 'speaker_1').find((option) =>
     option.text.includes('Алекс'),
   );
-  expect(alex!.disabled).toBeTrue();
+  expect(alex!.disabled).toBeFalse();
+  expect(alex!.owner).toBe('Speaker 1');
 });
 
 test('No name is sent as null immediately', async () => {
