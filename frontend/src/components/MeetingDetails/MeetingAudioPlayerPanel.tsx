@@ -70,17 +70,32 @@ export function MeetingAudioPlayerPanel({
   // hook's stable `seekTo` and flip once when the audio resolves — never on
   // time ticks (spec tick rule; see meeting-audio-controls.tsx). The
   // ticket-04 subscriptions join the same stable bundle: the list consumes
-  // raw positions outside React, so ticks stay out of every render. Published
-  // before the early returns: a row click follows the same visibility the
-  // panel has, and publishing is an effect, so it must not skip a render.
+  // raw positions outside React, so ticks stay out of every render. The
+  // speaker voice preview's segment seam (ticket 03) rides the same bundle so
+  // the cue button in the hoisted toolbar drives the SAME element; `isPlaying`
+  // rides it too (the cue's playing icon) and flips only on user play/pause/
+  // ended, never on a tick. Published before the early returns: a row click
+  // follows the same visibility the panel has, and publishing is an effect, so
+  // it must not skip a render.
   const controls = useMemo(
     () => ({
       hasAudio: player.hasAudio,
+      isPlaying: player.isPlaying,
       seekTo: player.seekTo,
       subscribeTime: player.subscribeTime,
       subscribeActivity: player.subscribeActivity,
+      playSegment: player.playSegment,
+      stopSegment: player.stopSegment,
     }),
-    [player.hasAudio, player.seekTo, player.subscribeTime, player.subscribeActivity],
+    [
+      player.hasAudio,
+      player.isPlaying,
+      player.seekTo,
+      player.subscribeTime,
+      player.subscribeActivity,
+      player.playSegment,
+      player.stopSegment,
+    ],
   );
   usePublishMeetingAudioControls(controls);
 

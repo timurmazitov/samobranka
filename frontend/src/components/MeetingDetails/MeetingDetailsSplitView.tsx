@@ -6,6 +6,7 @@ import { FileText, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PanelToolbarOutletContext } from './panel-toolbar';
+import { MeetingAudioControlsOutlet } from './meeting-audio-controls';
 import '@/i18n';
 
 const TABS = [
@@ -35,7 +36,15 @@ export function MeetingDetailsSplitView({
   const [toolbarOutlet, setToolbarOutlet] = useState<ReactNode>(null);
 
   return (
-    <PanelToolbarOutletContext.Provider value={setToolbarOutlet}>
+    // The player-control outlet lives HERE, not only inside `TranscriptPanel`
+    // (speaker voice preview, ticket 03): `usePanelToolbar` hoists the active
+    // panel's toolbar — the SpeakersPanel included — into the bar below, a
+    // sibling subtree of the panel itself. One outlet around BOTH subtrees
+    // lets the hoisted cue button read the player's published controls; the
+    // panel's own outlet detects this provider and passes through (see
+    // meeting-audio-controls.tsx).
+    <MeetingAudioControlsOutlet>
+      <PanelToolbarOutletContext.Provider value={setToolbarOutlet}>
       <Tabs
         value={activeTab}
         onValueChange={(value) => onTabChange(value as MeetingDetailsTab)}
@@ -85,6 +94,7 @@ export function MeetingDetailsSplitView({
           </TabsContent>
         </div>
       </Tabs>
-    </PanelToolbarOutletContext.Provider>
+      </PanelToolbarOutletContext.Provider>
+    </MeetingAudioControlsOutlet>
   );
 }
