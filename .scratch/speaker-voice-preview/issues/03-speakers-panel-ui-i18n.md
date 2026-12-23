@@ -1,6 +1,6 @@
 # 03. Кнопка кустика в панели спикеров: публикация через context + UI + i18n
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 02
 
 Spec: `.scratch/speaker-voice-preview/spec.md` (разделы «Implementation Decisions» — «Проброс до панели спикеров», «UI кнопки», «Условия показа», «Стоп-условия», «i18n»; «Testing Decisions»).
@@ -48,3 +48,10 @@ Research notes: `/tmp/opencode/speaker-voice-preview-notes/` (см. `player-cont
 - штатная ошибка аудио не плодит второй error-UI, кнопка возвращается в play-состояние.
 
 Context-шов отдельными тестами не покрывается — покрыт компонентными тестами панели спикеров и существующими тестами строк транскрипта. Паритет i18n — существующим тестом.
+
+## Comments
+
+- Реализовано и смержено в `integration/speaker-voice-preview`: `78d8fb6` + merge `af3022e`. Провод context-шва (поправка разведки): `MeetingDetailsSplitView` оборачивает всё своё дерево (включая поднятый тулбар с `SpeakersPanel`) в `MeetingAudioControlsOutlet`; аутлет стал pass-through при вложенности в другой аутлет, `TranscriptPanel` сохранил свой аутлет для автономного использования. `MeetingAudioControls` дополнен `playSegment`/`stopSegment` (прямо из хука, тикет 02) и `isPlaying` (истина элемента для состояния кнопки; тики не попадают в рендеры). `SpeakersPanel` читает шов через `useMeetingAudioControls()`: кнопка скрыта при null-паре `preview_start`/`preview_end`, disabled без управления/без аудио, toggle с переключением спикера за один клик, закрытие Sheet вызывает `stopSegment()` (только при взведённом кустике — не перехватывает собственное воспроизведение плеера).
+- i18n: ключи `speakers.cue.play` / `speakers.cue.stop` (с `{{speaker}}`) в en+ru; `title` и `aria-label` — одна строка `t()` по конвенции панели плеера (отдельный ключ tooltip не заведён — был бы мёртвым кодом); «реплика» не используется.
+- Тесты (TDD red→green): новый `tests/components/speakers-panel-cue.test.tsx` (8 тестов) рендерит РЕАЛЬНЫЙ `TranscriptPanel` — автономно и внутри реального `MeetingDetailsSplitView` (кейс поднятого тулбара), прогоняя настоящий сегментный шов через `FakeMediaElement`. На интеграционной ветке: указанный набор 140 pass / 0 fail, split-view/toolbar 9 pass / 0 fail, i18n-паритет и usage зелёные; `tsc --noEmit` — только две предсуществующие ошибки `tests/lib/stage-*-native.test.ts`.
+- Не проверено в реальном Tauri-приложении: живое проигрывание кустика и Range-поведение asset-протокола в WebView2/WebKitGTK (наследуется от приёмки спеки плеера).
