@@ -156,6 +156,16 @@ export interface MeetingSpeaker {
   segment_count: number;
   /** Start time of the first segment; `null` when unknown. */
   first_start_time: number | null;
+  /**
+   * Cue window start in seconds (speaker voice preview, ticket 01): the
+   * speaker turn the preview button plays. Filled together with
+   * `preview_end`, or both absent/null when the speaker has no segment
+   * with timecodes. Optional in the frontend mirror: the panel keeps
+   * working against rows serialized before the fields existed.
+   */
+  preview_start?: number | null;
+  /** Cue window end in seconds; see `preview_start`. */
+  preview_end?: number | null;
 }
 
 /** One item of the batch assignment sent by the panel's Done button. */

@@ -1068,6 +1068,10 @@
     "segmentCount_few": "{{count}} сегмента",
     "segmentCount_many": "{{count}} сегментов",
     "segmentCount_other": "{{count}} сегментов",
+    "cue": {
+      "play": "Прослушать голос: {{speaker}}",
+      "stop": "Остановить прослушивание голоса: {{speaker}}"
+    },
     "done": "Готово"
   },
   "transcript": {

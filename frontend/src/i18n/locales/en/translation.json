@@ -1045,6 +1045,10 @@
     "retry": "Retry",
     "segmentCount_one": "{{count}} segment",
     "segmentCount_other": "{{count}} segments",
+    "cue": {
+      "play": "Play the voice preview for {{speaker}}",
+      "stop": "Stop the voice preview for {{speaker}}"
+    },
     "done": "Done"
   },
   "transcript": {

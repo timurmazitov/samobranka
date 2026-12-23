@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { AlertTriangle, Check, ChevronsUpDown, Loader2, RotateCw, Sparkles, Users } from 'lucide-react';
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, Pause, Play, RotateCw, Sparkles, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,6 +35,7 @@ import { diarizationClient as defaultDiarizationClient } from '@/lib/diarization
 import { diarizationPassStore as defaultPassStore } from '@/lib/diarizationPassStore';
 import { comparePersonNames, foldPersonName, personNameKey } from '@/lib/person-sort';
 import { formatSpeakerDisplayLabel } from '@/lib/transcript-format';
+import { useMeetingAudioControls } from './meeting-audio-controls';
 import type { MeetingSpeaker, SpeakerAssignment } from '@/types';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -267,6 +268,44 @@ export function SpeakersPanel({
   const diarizingRef = useRef(false);
 
   /**
+   * The meeting audio player's published controls (speaker voice preview,
+   * spec .scratch/speaker-voice-preview ticket 03). Null outside the meeting
+   * transcript panel's controls outlet — the live page, or a standalone
+   * render without the player — where the cue buttons stay unavailable,
+   * exactly like a row timestamp without a player.
+   */
+  const audioControls = useMeetingAudioControls();
+  /**
+   * The armed cue's row, or null: the panel's only cue truth. The player
+   * owns the element and publishes `isPlaying`, so the button's icon is the
+   * element's real state; this only says which row a re-click stops and
+   * what closing the sheet must stop.
+   */
+  const [cueLabel, setCueLabel] = useState<string | null>(null);
+
+  /**
+   * Toggles one row's cue through the player's segment seam (hook ticket 02):
+   * while this row's cue sounds, a press stops (spec story 15); any other
+   * press arms the row and switches the window in one click (`playSegment`
+   * re-arms the boundary, spec story 16) — including replaying a row whose
+   * cue just auto-paused at its end. A rejected play — broken or vanished
+   * file (hook ticket 06) — is NOT handled here: the player panel's own
+   * inline error is the single error UI and the published `isPlaying` drops
+   * back to false, so the button returns to its idle play state by itself
+   * (spec story 19).
+   */
+  const handleCueToggle = (label: string, start: number, end: number) => {
+    if (!audioControls) return;
+    if (cueLabel === label && audioControls.isPlaying) {
+      setCueLabel(null);
+      audioControls.stopSegment();
+      return;
+    }
+    setCueLabel(label);
+    audioControls.playSegment(start, end);
+  };
+
+  /**
    * The shared pass state for this meeting. The store is the panel's only
    * running truth: an automatic pass (import, retranscription, live stop) is
    * visible here and the manual-run button reads as running for it too, with
@@ -478,6 +517,16 @@ export function SpeakersPanel({
     setDraft({});
     setRowErrors({});
     setPanelError(null);
+    // Stop-условия (spec story 17): leaving the sheet — by any door, Done
+    // included — pauses the cue and leaves segment mode, so no sound stays
+    // behind the closed panel. Only while this panel actually cued: closing
+    // the panel must not pause playback the player panel started itself.
+    // Meeting switches need nothing here: the player resets because the page
+    // keys the tab subtree per meeting.
+    if (cueLabel !== null) {
+      setCueLabel(null);
+      audioControls?.stopSegment();
+    }
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -726,14 +775,57 @@ export function SpeakersPanel({
             </div>
           ) : (
             <ul className="space-y-4">
-              {speakers.map((row) => (
+              {speakers.map((row) => {
+                // The cue button (spec stories 15/18) exists only when the
+                // backend found a cue window (the row's speaker turn) for this
+                // speaker — no pair, no button. Missing audio is NOT checked
+                // here: the click stays inert (hook) and the player panel's
+                // own inline error is the only error UI (spec story 19).
+                const cueStart = row.preview_start;
+                const cueEnd = row.preview_end;
+                const hasCue = cueStart !== null && cueStart !== undefined
+                  && cueEnd !== null && cueEnd !== undefined;
+                const cueSounding =
+                  cueLabel === row.label && !!audioControls && audioControls.isPlaying;
+                const cueLabelText = t(
+                  cueSounding ? 'speakers.cue.stop' : 'speakers.cue.play',
+                  { speaker: displayLabel(row.label) },
+                );
+                return (
                 <li
                   key={row.label}
                   data-testid={`speaker-row-${row.label}`}
                   className="space-y-1"
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-medium">{displayLabel(row.label)}</span>
+                    <span className="flex items-baseline gap-1.5">
+                      {/* The cue toggle (spec UI decision): next to the label,
+                          aria-label + title from the same string, like the
+                          player panel's buttons. Unpublished controls (no
+                          player at all) leave the button inert — the same
+                          unavailable shape as a row timestamp without audio. */}
+                      {hasCue && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="-ml-1.5 h-6 w-6"
+                          data-testid={`speaker-cue-${row.label}`}
+                          aria-label={cueLabelText}
+                          title={cueLabelText}
+                          aria-pressed={cueSounding}
+                          disabled={!audioControls || !audioControls.hasAudio}
+                          onClick={() => handleCueToggle(row.label, cueStart!, cueEnd!)}
+                        >
+                          {cueSounding ? (
+                            <Pause className="h-3.5 w-3.5" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
+                      )}
+                      <span className="text-sm font-medium">{displayLabel(row.label)}</span>
+                    </span>
                     <span className="text-xs text-muted-foreground">
                       {t('speakers.segmentCount', { count: row.segment_count })}
                     </span>
@@ -751,7 +843,8 @@ export function SpeakersPanel({
                     <p className="text-xs text-destructive dark:text-red-500">{rowErrors[row.label]}</p>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>
