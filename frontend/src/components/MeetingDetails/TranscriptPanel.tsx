@@ -148,7 +148,6 @@ export function TranscriptPanel({
       transcriptCount={usePagination ? (totalCount ?? convertedSegments.length) : (transcripts?.length || 0)}
       onCopyTranscript={onCopyTranscript}
       onExportTranscript={onExportTranscript}
-      onOpenMeetingFolder={onOpenMeetingFolder}
       meetingId={meetingId}
       meetingFolderPath={meetingFolderPath}
       onRefetchTranscripts={onRefetchTranscripts}
@@ -175,18 +174,7 @@ export function TranscriptPanel({
       )}
 
       {/* Transcript content - use virtualized view for better performance */}
-      <div className="relative flex-1 overflow-hidden pb-4">
-        {/* Floating audio player (ticket 01): pinned to the bottom of the
-            scrollable area — over the transcript text, above the prompt
-            field — with a translucent blurred background so the text under
-            it stays readable. Hidden for live recording and whenever the
-            meeting has no audio file (the hook owns the latter). */}
-        {!isRecording && (
-          <MeetingAudioPlayerPanel
-            folderPath={meetingFolderPath}
-            playerOverrides={playerOverrides}
-          />
-        )}
+      <div className="relative flex-1 overflow-hidden">
         <VirtualizedTranscriptView
           segments={convertedSegments}
           isRecording={isRecording}
@@ -221,6 +209,20 @@ export function TranscriptPanel({
           findActiveIndex={findActiveIndex}
         />
       </div>
+
+      {/* Audio player (ticket 01): a solid footer row in the panel's normal
+          flow, between the scrolling rows and the prompt field, so the last
+          transcript line and the seek slider are never covered. Hidden for
+          live recording and whenever the meeting has no audio file (the hook
+          owns the latter). The recording-folder button lives at its right
+          edge (moved out of the top toolbar). */}
+      {!isRecording && (
+        <MeetingAudioPlayerPanel
+          folderPath={meetingFolderPath}
+          onOpenMeetingFolder={onOpenMeetingFolder}
+          playerOverrides={playerOverrides}
+        />
+      )}
 
       {/* Custom prompt input at the bottom of the transcript section — below
           the list of lines, hidden in summary mode with the panel itself.

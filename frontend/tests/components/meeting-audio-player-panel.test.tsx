@@ -370,14 +370,17 @@ function playButton(view: ReactTestRenderer) {
 }
 
 describe('meeting audio player panel visibility', () => {
-  test('renders the floating bar with a play button when the meeting has audio', async () => {
+  test('renders the footer row with a play button when the meeting has audio', async () => {
     const view = await renderPanel(transcriptProps());
 
     const panels = panelNode(view);
     expect(panels).toHaveLength(1);
-    // Floating over the bottom area of the scrollable transcript region.
-    expect(String(panels[0].props.className)).toContain('absolute');
-    expect(String(panels[0].props.className)).toContain('backdrop-blur');
+    // Solid footer in the panel's normal flow (never over the transcript text):
+    // no absolute overlay, no translucency.
+    const className = String(panels[0].props.className);
+    expect(className).not.toContain('absolute');
+    expect(className).not.toContain('backdrop-blur');
+    expect(className).toContain('shrink-0');
 
     const buttons = playButton(view);
     expect(buttons).toHaveLength(1);
@@ -427,6 +430,25 @@ describe('meeting audio player panel visibility', () => {
 
     expect(panelNode(view)).toHaveLength(0);
     expect(playerCalls).toBe(0);
+  });
+
+  test("the recording-folder button sits at the row's right edge and opens the folder", async () => {
+    const openFolder = mock(async () => {});
+    const view = await renderPanel(transcriptProps({ onOpenMeetingFolder: openFolder }));
+
+    const panel = panelNode(view)[0];
+    const buttons = panel.findAll(node => node.type === 'button');
+    const folder = buttons[buttons.length - 1];
+    expect(folder.props['aria-label']).toBe(lookup('transcript.openRecordingFolder'));
+    expect(folder.props.title).toBe(lookup('transcript.openRecordingFolder'));
+    // Always visible on a narrow panel: the toolbar button is gone, this is
+    // the only door to the folder, so it never collapses like the speed group.
+    expect(String(folder.props.className)).not.toContain('hidden');
+
+    await act(async () => {
+      folder.props.onClick();
+    });
+    expect(openFolder).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -701,6 +723,12 @@ describe('meeting audio player failure lifecycle (ticket 06)', () => {
     expect(playButton(view)).toHaveLength(0);
     const retries = retryButton(view);
     expect(retries).toHaveLength(1);
+    // The folder door survives the broken file: the meeting folder exists
+    // regardless of the audio, and the button stays the row's rightmost one.
+    const panelButtons = panelNode(view)[0].findAll(node => node.type === 'button');
+    expect(panelButtons[panelButtons.length - 1].props['aria-label']).toBe(
+      lookup('transcript.openRecordingFolder'),
+    );
 
     // Retry re-resolves through the command and the controls come back.
     fail = false;

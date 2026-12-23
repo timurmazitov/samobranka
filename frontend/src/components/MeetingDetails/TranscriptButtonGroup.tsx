@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Separator } from '@/components/ui/separator';
 import { TOOLBAR_MODE_GROUP_MIN_WIDTH } from './panel-toolbar';
-import { ChevronDown, Copy, Download, FolderOpen, RefreshCw, Search, SquareCheck, Users } from 'lucide-react';
+import { ChevronDown, Copy, Download, RefreshCw, Search, SquareCheck, Users } from 'lucide-react';
 import { RetranscribeDialog } from './RetranscribeDialog';
 import { SpeakersPanel } from './SpeakersPanel';
 import type { DiarizationClient } from '@/lib/diarization';
@@ -24,7 +24,6 @@ export interface TranscriptButtonGroupProps {
   transcriptCount: number;
   onCopyTranscript: () => void;
   onExportTranscript: () => void;
-  onOpenMeetingFolder: () => Promise<void>;
   meetingId?: string;
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
@@ -56,7 +55,6 @@ export function TranscriptButtonGroup({
   transcriptCount,
   onCopyTranscript,
   onExportTranscript,
-  onOpenMeetingFolder,
   meetingId,
   meetingFolderPath,
   onRefetchTranscripts,
@@ -124,19 +122,6 @@ export function TranscriptButtonGroup({
             <span className="hidden @[22rem]:inline">{t('transcript.enhance')}</span>
           </Button>
         )}
-
-        <Button
-          size="sm"
-          variant="outline"
-          className="px-2 @[22rem]:px-4"
-          onClick={() => {
-            onOpenMeetingFolder();
-          }}
-          title={t('transcript.openRecordingFolder')}
-        >
-          <FolderOpen className="@[22rem]:mr-2" size={18} />
-          <span className="hidden @[22rem]:inline">{t('transcript.recording')}</span>
-        </Button>
 
         {/* Bulk selection mode (ticket 02). Same shape as the Find toggle;
             the mode's gates are single delete's gates (spec), so

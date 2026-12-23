@@ -64,7 +64,6 @@ async function render(props: Partial<GroupProps> = {}) {
         transcriptCount={3}
         onCopyTranscript={() => {}}
         onExportTranscript={() => {}}
-        onOpenMeetingFolder={async () => {}}
         meetingId="meeting-a"
         meetingFolderPath="/tmp/meeting-a"
         {...props}

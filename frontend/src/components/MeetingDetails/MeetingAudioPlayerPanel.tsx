@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { FolderOpen, Pause, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/i18n';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,8 @@ import { usePublishMeetingAudioControls } from './meeting-audio-controls';
 interface MeetingAudioPlayerPanelProps {
   /** The meeting folder holding the recording; null until the page has it. */
   folderPath?: string | null;
+  /** Opens the meeting's recording folder (the row's rightmost button). */
+  onOpenMeetingFolder: () => Promise<void>;
   /**
    * The hook's seams as one bundle (command call, media-element factory,
    * asset-URL conversion, app-memory rate store), forwarded verbatim so
@@ -37,16 +39,18 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Floating audio-player bar for a completed meeting's transcript (spec
- * .scratch/meeting-audio-player, tickets 01, 02 and 05): one translucent,
- * blurred row
- * pinned to the bottom of the transcript panel, floating over the
- * additional-context field while the transcript text scrolls beneath it.
+ * Audio-player footer for a completed meeting's transcript (spec
+ * .scratch/meeting-audio-player, tickets 01, 02 and 05): one solid row in
+ * the transcript panel's normal flow, between the scrolling rows and the
+ * additional-context field, so the transcript text can never sit under it.
  *
  * Row: play/pause, the `0:00 / 12:34` clock and the flex-1 seek slider
  * (dragging scrubs, release keeps playing — ticket 02), then the speed group
- * (1x | 1.5x | 2x, ticket 05). Only this row subscribes to time ticks — the
- * virtualized transcript list never re-renders from `currentTime`.
+ * (1x | 1.5x | 2x, ticket 05), then the recording-folder button as the
+ * rightmost control (moved out of the top toolbar; it stays available even
+ * while the file error shows — the folder exists regardless of the audio).
+ * Only this row subscribes to time ticks — the virtualized transcript list
+ * never re-renders from `currentTime`.
  *
  * The panel is invisible until the meeting's audio file resolves through
  * `get_meeting_audio_path_command` (hook contract): no folder or no file renders
@@ -57,6 +61,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
  */
 export function MeetingAudioPlayerPanel({
   folderPath,
+  onOpenMeetingFolder,
   playerOverrides,
 }: MeetingAudioPlayerPanelProps) {
   const { t } = useTranslation();
@@ -133,6 +138,28 @@ export function MeetingAudioPlayerPanel({
 
   if (!player.hasAudio && !player.error) return null;
 
+  // The recording-folder button (moved out of the top toolbar's transcript
+  // button group): the row's rightmost control, an icon-only ghost button in
+  // the neighbors' style. It stays in BOTH renders — a meeting whose audio
+  // file broke still has a folder worth opening — and it never collapses on
+  // a narrow panel: with the toolbar button gone, this is the only door left.
+  const folderLabel = t('transcript.openRecordingFolder');
+  const folderButton = (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className="shrink-0"
+      onClick={() => {
+        void onOpenMeetingFolder();
+      }}
+      aria-label={folderLabel}
+      title={folderLabel}
+    >
+      <FolderOpen className="h-4 w-4" />
+    </Button>
+  );
+
   // File failed to resolve, load, or play (ticket 06): an inline, translated
   // message with retry instead of controls that would do nothing — the whole
   // control row (clock, slider, speed group) is replaced. No toasts and no
@@ -141,7 +168,7 @@ export function MeetingAudioPlayerPanel({
     return (
       <div
         data-audio-player-panel="true"
-        className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-border bg-card/80 px-3 py-2 backdrop-blur-sm"
+        className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3 py-2"
       >
         <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
           {t('meetingDetails.player.error')}
@@ -149,6 +176,7 @@ export function MeetingAudioPlayerPanel({
         <Button type="button" size="sm" variant="outline" onClick={player.retry}>
           {t('meetingDetails.player.retry')}
         </Button>
+        {folderButton}
       </div>
     );
   }
@@ -164,7 +192,7 @@ export function MeetingAudioPlayerPanel({
   return (
     <div
       data-audio-player-panel="true"
-      className="absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t border-border bg-card/80 px-3 py-2 backdrop-blur-sm"
+      className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3 py-2"
     >
       <Button
         type="button"
@@ -218,6 +246,7 @@ export function MeetingAudioPlayerPanel({
           </Button>
         ))}
       </div>
+      {folderButton}
     </div>
   );
 }

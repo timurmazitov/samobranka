@@ -233,7 +233,6 @@ async function render() {
         transcriptCount={0}
         onCopyTranscript={() => {}}
         onExportTranscript={() => {}}
-        onOpenMeetingFolder={async () => {}}
         meetingId="meeting-a"
         meetingFolderPath="/tmp/meeting-a"
         onRefetchTranscripts={onRefetchTranscripts}
