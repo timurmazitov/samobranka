@@ -93,3 +93,9 @@ Status: resolved
 - Автоматическая верификация (Linux): `bun test` — 1182 pass / 14 fail, где 14 — ровно pre-existing baseline (новых падений нет); `cargo test --lib audio::common` — 11 pass; `bunx tsc --noEmit` — только 2 pre-existing ошибки в stage-*-native тестах.
 - Ручная приёмка (не выполнена агентом — окружение без GUI): в `pnpm run tauri:dev` и собранном приложении на Linux — play/pause, Range-перемотка в обе стороны на длинной записи, `error`-UI при удалении файла во время просмотра, непрерывная подсветка/автоскролл на длинной встрече, CSP dev vs packaging; непроверенные платформы — Windows (WebView2) и macOS (WKWebView) (риск спека, Further Notes).
 - Ограничение asset-scope (только платформенные `samobranka-recordings`) задокументировано в Rust у `get_default_recordings_folder()`: выбор кастомной папки — нестаб без фронтенд-вызывающего кода; при появлении — кастомная URI-схема (Out of Scope спека).
+- 2026-12-23 (ручная приёмка, Windows): плеер показывал ошибку «Не удалось воспроизвести эту запись…» для всех встреч.
+  Причина в логе (`tauri::protocol::asset`): `asset protocol not configured to allow the path: C:\Users\timur\Music\samobranka-recordings\…\audio.mp4`.
+  В asset-scope были использованы несуществующие переменные `$MUSIC`/`$MOVIES` — Tauri раскрывает только
+  `$AUDIO`, `$VIDEO`, `$DOCUMENT` и т.д.; неизвестная переменная не матчит ничего. Исправлено в `594424d`
+  (`$AUDIO` для Windows Music, `$VIDEO` для macOS Movies), добавлен guard-тест `tests/lib/tauri-asset-scope.test.ts`
+  (имена переменных против списка Tauri, presence платформенных папок, media-src CSP). Ожидает повторной ручной проверки.
