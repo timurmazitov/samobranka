@@ -558,15 +558,39 @@ describe('meeting audio player segment playback (speaker cue, ticket 02)', () =>
     expect(state.currentTime).toBe(10);
   });
 
-  test('a segment is inert while the player has no audio', async () => {
+  test('a segment with no resolved audio re-runs the resolve and surfaces failure as the error state', async () => {
+    // Spec story 19 (`.scratch/speaker-voice-preview`): the cue click is not
+    // inert without audio — it takes the SAME door a regular play attempt
+    // takes when the file is missing (the retry's re-resolve): the resolve
+    // runs again and the existing error state (panel inline message + retry)
+    // surfaces the failure. No second error path.
     await show('/meetings/a');
     await resolveRequest(0, null);
     expect(state.hasAudio).toBe(false);
+    expect(state.error).toBe(false);
 
     await act(async () => state.playSegment(10, 20));
-    // No element, no calls, nothing playing: the hook is the one that knows
-    // the player is inactive, so the seam refuses instead of failing.
+    // The click re-resolves through the command (the retry's door)…
+    expect(requests).toHaveLength(2);
+    expect(requests[1].command).toBe('get_meeting_audio_path_command');
+    // …and the missing file lands in the hook's existing error state.
+    await resolveRequest(1, null);
+    expect(state.error).toBe(true);
+    expect(state.hasAudio).toBe(false);
     expect(created).toHaveLength(0);
+    expect(state.isPlaying).toBe(false);
+  });
+
+  test('a segment click on a failing resolve sets the error state', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, null);
+
+    await act(async () => state.playSegment(10, 20));
+    expect(requests).toHaveLength(2);
+    await act(async () => {
+      requests[1].reject(new Error('folder gone'));
+    });
+    expect(state.error).toBe(true);
     expect(state.isPlaying).toBe(false);
   });
 
@@ -591,6 +615,40 @@ describe('meeting audio player segment playback (speaker cue, ticket 02)', () =>
     expect(created[0].calls).toEqual(['play', 'pause', 'play', 'pause']);
     expect(created[0].currentTime).toBe(20);
     expect(state.currentTime).toBe(20);
+  });
+
+  test('a degenerate window is ignored: nothing armed, nothing played', async () => {
+    await playingMeeting(1);
+    const callsBefore = [...created[0].calls];
+
+    // Non-finite bounds, a negative start, and an empty/inverted window are
+    // all meaningless: no boundary, no calls at all.
+    await act(async () => state.playSegment(NaN, 20));
+    await act(async () => state.playSegment(10, Infinity));
+    await act(async () => state.playSegment(-1, 20));
+    await act(async () => state.playSegment(15, 15));
+    await act(async () => state.playSegment(20, 10));
+    expect(created[0].calls).toEqual(callsBefore);
+
+    // Proof the boundary was never armed: a tick past the refused window's
+    // end keeps playing.
+    await act(async () => {
+      created[0].currentTime = 20;
+      created[0].dispatch('timeupdate');
+    });
+    expect(state.isPlaying).toBe(true);
+  });
+
+  test('a degenerate window with no audio is a no-op (no resolve attempt)', async () => {
+    await show('/meetings/a');
+    await resolveRequest(0, null);
+    expect(requests).toHaveLength(1);
+
+    // Validation runs BEFORE the no-element retry door: a meaningless window
+    // must not even re-resolve through the command.
+    await act(async () => state.playSegment(10, 10));
+    expect(requests).toHaveLength(1);
+    expect(state.error).toBe(false);
   });
 
   test('a segment plays at 1x while the meeting rate stays selected, and regular play restores it', async () => {
