@@ -53,8 +53,8 @@ interface SpeakerNamePickerProps {
   directoryError?: string | null;
   /**
    * Folded names already claimed by a row of this panel, mapped to the row
-   * labels that claim them. A name is unavailable only when every claimant is
-   * another row: the row that holds it keeps it selectable.
+   * labels that claim them. The owner hint is shown only when every claimant
+   * is another row: the row that holds the name shows no hint on its own copy.
    */
   nameOwners?: ReadonlyMap<string, readonly string[]>;
   disabled?: boolean;
@@ -69,9 +69,9 @@ interface SpeakerNamePickerProps {
  * only filters that list in place — no request, no debounce — so a subset
  * always keeps the alphabetical order of the full list.
  *
- * A person this meeting already gave to another speaker stays in the list but
- * is genuinely unavailable — disabled in cmdk, so it is skipped by the keyboard
- * and fires no selection — and says which speaker holds it.
+ * A person this meeting already gave to another speaker stays in the list and
+ * stays selectable — choosing it hands the person over in one atomic save —
+ * and says which speaker currently holds it.
  */
 function SpeakerNamePicker({
   label,
@@ -157,8 +157,6 @@ function SpeakerNamePicker({
                   <CommandItem
                     key={name}
                     value={name}
-                    disabled={owner !== null}
-                    className={owner ? 'opacity-50' : undefined}
                     onSelect={() => choose(name)}
                   >
                     <Check
@@ -684,14 +682,41 @@ export function SpeakersPanel({
 
   /**
    * A name choice saves itself. The row's display updates at once (the value
-   * staying in the selector is the confirmation, spec story 13) and a save for
-   * that one row is queued: the queue's pump sends it as its own batch, waiting
+   * staying in the selector is the confirmation, spec story 13) and a save is
+   * queued for that choice: the queue's pump sends it as its own batch, waiting
    * for any earlier save so the backend never reads a half-applied state.
+   *
+   * The batch is self-contained (spec hand-over decision): when the chosen name
+   * is another row's current name, the batch also releases that row to `null`.
+   * The backend's conflict check runs on the resulting state, so this one
+   * swap-shaped batch passes where the same assignment alone would be refused,
+   * and the person keeps its identity — never orphaned between two calls. The
+   * release reads the same live display the owner hints are built from, so a
+   * hint that says "held by row X" and the batch that hands it over agree.
    */
   const setRowValue = (label: string, name: string | null) => {
     const previous = selectedRef.current[label] ?? null;
     if (previous === name) return;
     const nextSelected = { ...selectedRef.current, [label]: name };
+    const batch: SpeakerAssignment[] = [{ label, name }];
+    if (name !== null) {
+      const folded = personNameKey(name);
+      // Only a directory person is handed over: the typed "Create" path keeps
+      // going to the backend alone, where a genuine collision is refused and
+      // the row rolls back (an unreadable directory must not silently free a
+      // row the user never touched).
+      if (folded !== null && directoryNames.some((entry) => personNameKey(entry) === folded)) {
+        for (const [otherLabel, otherName] of Object.entries(nextSelected)) {
+          if (otherLabel !== label && personNameKey(otherName) === folded) {
+            batch.push({ label: otherLabel, name: null });
+            // The release shows at once, like the assignment itself: it is
+            // part of the same decision, and the rollback on rejection
+            // restores every batch row, released rows included.
+            nextSelected[otherLabel] = null;
+          }
+        }
+      }
+    }
     selectedRef.current = nextSelected;
     setSelected(nextSelected);
     setRowErrors((current) => {
@@ -700,7 +725,7 @@ export function SpeakersPanel({
       return rest;
     });
     setPanelError(null);
-    saveQueueRef.current.push([{ label, name }]);
+    saveQueueRef.current.push(batch);
     void pumpSaves();
   };
 
