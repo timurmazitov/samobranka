@@ -36,8 +36,8 @@
                 "scope": [
                     "$APPDATA/doodle/*",
                     "$DOCUMENT/samobranka-recordings/**",
-                    "$MUSIC/samobranka-recordings/**",
-                    "$MOVIES/samobranka-recordings/**"
+                    "$AUDIO/samobranka-recordings/**",
+                    "$VIDEO/samobranka-recordings/**"
                 ]
             },
             "capabilities": [
