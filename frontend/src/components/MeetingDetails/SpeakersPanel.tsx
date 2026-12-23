@@ -778,15 +778,19 @@ export function SpeakersPanel({
               {speakers.map((row) => {
                 // The cue button (spec stories 15/18) exists only when the
                 // backend found a cue window (the row's speaker turn) for this
-                // speaker — no pair, no button. Missing audio is NOT checked
-                // here: the click stays inert (hook) and the player panel's
-                // own inline error is the only error UI (spec story 19).
-                const cueStart = row.preview_start;
-                const cueEnd = row.preview_end;
-                const hasCue = cueStart !== null && cueStart !== undefined
-                  && cueEnd !== null && cueEnd !== undefined;
+                // speaker — no pair, no button. The narrowed `cue` bind below
+                // is what keeps the click free of non-null assertions.
+                // Missing audio is NOT checked here (spec «Условия показа»,
+                // story 19): the click stays enabled and goes through the
+                // hook's resolve-attempt door, whose failure surfaces as the
+                // player panel's own inline error — the only error UI.
+                const cue =
+                  row.preview_start !== null && row.preview_start !== undefined
+                    && row.preview_end !== null && row.preview_end !== undefined
+                    ? { start: row.preview_start, end: row.preview_end }
+                    : null;
                 const cueSounding =
-                  cueLabel === row.label && !!audioControls && audioControls.isPlaying;
+                  cue !== null && cueLabel === row.label && !!audioControls && audioControls.isPlaying;
                 const cueLabelText = t(
                   cueSounding ? 'speakers.cue.stop' : 'speakers.cue.play',
                   { speaker: displayLabel(row.label) },
@@ -804,7 +808,7 @@ export function SpeakersPanel({
                           player panel's buttons. Unpublished controls (no
                           player at all) leave the button inert — the same
                           unavailable shape as a row timestamp without audio. */}
-                      {hasCue && (
+                      {cue && (
                         <Button
                           type="button"
                           size="icon"
@@ -814,8 +818,12 @@ export function SpeakersPanel({
                           aria-label={cueLabelText}
                           title={cueLabelText}
                           aria-pressed={cueSounding}
-                          disabled={!audioControls || !audioControls.hasAudio}
-                          onClick={() => handleCueToggle(row.label, cueStart!, cueEnd!)}
+                          // Only "controls not published" disables (no player
+                          // at all) — the same unavailable shape as a row
+                          // timestamp without a player. A missing audio file
+                          // keeps the click live (spec story 19, see above).
+                          disabled={!audioControls}
+                          onClick={() => handleCueToggle(row.label, cue.start, cue.end)}
                         >
                           {cueSounding ? (
                             <Pause className="h-3.5 w-3.5" />
