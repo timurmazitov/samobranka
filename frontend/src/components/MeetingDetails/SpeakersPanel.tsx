@@ -44,6 +44,40 @@ function displayLabel(label: string): string {
   return formatSpeakerDisplayLabel(label, undefined) ?? label;
 }
 
+/**
+ * Groups the panel's rows by the folded identity of the name a `nameOf`
+ * lookup gives each row: folded name → the row labels holding it. One scan
+ * serves every "which row holds this name" question the panel asks — the
+ * ownership hints, the conflict-label detection and the hand-over release —
+ * so the folded-name matching cannot drift between them.
+ */
+function ownersByFoldedName(
+  rows: readonly MeetingSpeaker[],
+  nameOf: (label: string) => string | null,
+): Map<string, string[]> {
+  const owners = new Map<string, string[]>();
+  for (const row of rows) {
+    const folded = personNameKey(nameOf(row.label));
+    if (!folded) continue;
+    const claimants = owners.get(folded);
+    if (claimants) claimants.push(row.label);
+    else owners.set(folded, [row.label]);
+  }
+  return owners;
+}
+
+/**
+ * A queued selection: the row and chosen name, nothing more. The batch's
+ * release rows are NOT decided at selection time — the save pump builds them
+ * when it dequeues (see `buildBatch` in the panel), from the freshest saved
+ * state, so a queued hand-over cannot be built against another save's
+ * uncommitted display.
+ */
+interface QueuedSelection {
+  label: string;
+  name: string | null;
+}
+
 interface SpeakerNamePickerProps {
   label: string;
   value: string | null;
@@ -284,12 +318,13 @@ export function SpeakersPanel({
   const openRef = useRef(open);
   openRef.current = open;
   /**
-   * The save queue: every selection enqueues one self-contained batch and the
-   * pump sends them one at a time, so two saves never read each other's
-   * uncommitted state. A ref (not state) because it is plumbing: the only
-   * rendered consequence is the `isSaving` picker gate.
+   * The save queue: every selection enqueues itself and the pump sends one at
+   * a time, building each self-contained batch only when it is dequeued (see
+   * `buildBatch`), so two saves never read each other's uncommitted state. A
+   * ref (not state) because it is plumbing: the only rendered consequence is
+   * the `isSaving` picker gate.
    */
-  const saveQueueRef = useRef<SpeakerAssignment[][]>([]);
+  const saveQueueRef = useRef<QueuedSelection[]>([]);
   const saveInFlightRef = useRef(false);
 
   /**
@@ -359,15 +394,15 @@ export function SpeakersPanel({
     setIsLoading(true);
     setLoadError(null);
     try {
-      const panel = await invoke<MeetingSpeaker[]>('api_get_meeting_speakers', {
+      const rows = await invoke<MeetingSpeaker[]>('api_get_meeting_speakers', {
         meetingId,
       });
-      speakersRef.current = panel;
-      setSpeakers(panel);
+      speakersRef.current = rows;
+      setSpeakers(rows);
       // The saved names are each row's starting selection and its rollback
       // target until a save confirms a new one.
       const names = Object.fromEntries(
-        panel.map((row) => [row.label, row.speaker_name ?? null]),
+        rows.map((row) => [row.label, row.speaker_name ?? null]),
       );
       selectedRef.current = names;
       setSelected(names);
@@ -578,17 +613,10 @@ export function SpeakersPanel({
    * Ownership is read from the current (saved or just-chosen) name so a row
    * that holds a name keeps it selectable and another row sees the owner hint.
    */
-  const nameOwners = useMemo(() => {
-    const owners = new Map<string, string[]>();
-    for (const row of speakers) {
-      const folded = personNameKey(selected[row.label] ?? null);
-      if (!folded) continue;
-      const claimants = owners.get(folded);
-      if (claimants) claimants.push(row.label);
-      else owners.set(folded, [row.label]);
-    }
-    return owners;
-  }, [speakers, selected]);
+  const nameOwners = useMemo(
+    () => ownersByFoldedName(speakers, (label) => selected[label] ?? null),
+    [speakers, selected],
+  );
 
   /**
    * Finds the rows a "this person is already assigned to…" error is about.
@@ -603,19 +631,52 @@ export function SpeakersPanel({
    * runs outside the render that started it.
    */
   const conflictLabels = (batch: SpeakerAssignment[]): string[] => {
-    const displayKey = (label: string) => personNameKey(selectedRef.current[label] ?? null);
+    const owners = ownersByFoldedName(speakersRef.current, (label) =>
+      selectedRef.current[label] ?? null,
+    );
     return batch
       .filter((assignment) => {
         if (assignment.name === null) return false;
         const folded = personNameKey(assignment.name);
+        if (folded === null) return false;
+        const claimants = owners.get(folded);
         return (
-          folded !== null &&
-          speakersRef.current.some(
-            (row) => row.label !== assignment.label && displayKey(row.label) === folded,
-          )
+          claimants !== undefined &&
+          claimants.some((claimant) => claimant !== assignment.label)
         );
       })
       .map((assignment) => assignment.label);
+  };
+
+  /**
+   * Builds the self-contained batch for one selection (spec hand-over
+   * decision): the row's assignment plus, when the chosen person is currently
+   * held by another row of this meeting, that row's release to `null`. The
+   * backend's conflict check runs on the resulting state, so this one
+   * swap-shaped batch passes where the same assignment alone would be refused,
+   * and the person keeps its identity — never orphaned between two calls. The
+   * holder is read from the freshest saved rows (`speakersRef`, refreshed by
+   * every successful response), so the release matches what the backend
+   * actually holds — no directory-membership condition: a stale or unreadable
+   * people directory must not silently drop a release the owner hint promises.
+   */
+  const buildBatch = (selection: QueuedSelection): SpeakerAssignment[] => {
+    const batch: SpeakerAssignment[] = [{ label: selection.label, name: selection.name }];
+    if (selection.name === null) return batch;
+    const folded = personNameKey(selection.name);
+    if (folded === null) return batch;
+    const savedNames = new Map(
+      speakersRef.current.map((row) => [row.label, row.speaker_name ?? null]),
+    );
+    const owners = ownersByFoldedName(speakersRef.current, (label) =>
+      savedNames.get(label) ?? null,
+    );
+    for (const claimant of owners.get(folded) ?? []) {
+      if (claimant !== selection.label) {
+        batch.push({ label: claimant, name: null });
+      }
+    }
+    return batch;
   };
 
   /**
@@ -629,27 +690,45 @@ export function SpeakersPanel({
   const pumpSaves = async () => {
     if (saveInFlightRef.current) return;
     if (!meetingId) return;
-    const batch = saveQueueRef.current.shift();
-    if (!batch) return;
+    const selection = saveQueueRef.current.shift();
+    if (!selection) return;
+    // The batch is built now, at send time, from the freshest saved state:
+    // `speakersRef`, which each successful response below refreshes.
+    const batch = buildBatch(selection);
 
     saveInFlightRef.current = true;
     setIsSaving(true);
     try {
-      const panel = await invoke<MeetingSpeaker[]>('api_assign_meeting_speakers', {
+      const savedRows = await invoke<MeetingSpeaker[]>('api_assign_meeting_speakers', {
         meetingId,
         assignments: batch,
       });
       // The response is the backend's fresh truth: adopt it as the saved rows
-      // (the rollback source). The displayed names are already correct — each
-      // batch row shows the name the user just chose — and must be left alone,
-      // because another row may be mid-flight toward its own queued save.
-      speakersRef.current = panel;
-      setSpeakers(panel);
+      // (the rollback source, and the source the next queued batch builds its
+      // release from — so the adoption must happen before the pump continues).
+      speakersRef.current = savedRows;
+      setSpeakers(savedRows);
+      // Every batch row now shows what the backend committed: the chosen name
+      // for the edited row, `null` for each released holder. Other rows keep
+      // their display — they may be mid-flight toward their own queued save.
+      const committed = { ...selectedRef.current };
+      for (const assignment of batch) {
+        committed[assignment.label] = assignment.name;
+      }
+      selectedRef.current = committed;
+      setSelected(committed);
       // Saving may have created a person, so re-read the directory (fire and
       // forget: the picker keeps working while it is in flight).
       void loadDirectory();
       // Re-read the paginated transcripts so speaker chips show the new names.
-      await onRefetchTranscripts?.();
+      // In its own catch on purpose: a refetch that fails after a committed
+      // save is not a failed save — it must not roll the rows back to stale
+      // names or report a failure for work the backend already applied.
+      try {
+        await onRefetchTranscripts?.();
+      } catch (error) {
+        console.warn('Failed to refresh the transcript after saving speaker names:', error);
+      }
     } catch (error) {
       const message = String(error);
       // Roll the batch's rows back to the last saved names: the panel must
@@ -691,6 +770,7 @@ export function SpeakersPanel({
           setPanelError(message);
         }
       }
+      return;
     } finally {
       saveInFlightRef.current = false;
       setIsSaving(false);
@@ -700,41 +780,17 @@ export function SpeakersPanel({
 
   /**
    * A name choice saves itself. The row's display updates at once (the value
-   * staying in the selector is the confirmation, spec story 13) and a save is
-   * queued for that choice: the queue's pump sends it as its own batch, waiting
-   * for any earlier save so the backend never reads a half-applied state.
-   *
-   * The batch is self-contained (spec hand-over decision): when the chosen name
-   * is another row's current name, the batch also releases that row to `null`.
-   * The backend's conflict check runs on the resulting state, so this one
-   * swap-shaped batch passes where the same assignment alone would be refused,
-   * and the person keeps its identity — never orphaned between two calls. The
-   * release reads the same live display the owner hints are built from, so a
-   * hint that says "held by row X" and the batch that hands it over agree.
+   * staying in the selector is the confirmation, spec story 13) and the choice
+   * is queued for the pump, which sends it as its own self-contained batch —
+   * the release of the chosen name's previous holder included, decided at send
+   * time from the saved rows (see `buildBatch`) — waiting for any earlier save
+   * so the backend never reads a half-applied state. On rejection the pump
+   * restores every batch row, released rows included.
    */
   const setRowValue = (label: string, name: string | null) => {
     const previous = selectedRef.current[label] ?? null;
     if (previous === name) return;
     const nextSelected = { ...selectedRef.current, [label]: name };
-    const batch: SpeakerAssignment[] = [{ label, name }];
-    if (name !== null) {
-      const folded = personNameKey(name);
-      // Only a directory person is handed over: the typed "Create" path keeps
-      // going to the backend alone, where a genuine collision is refused and
-      // the row rolls back (an unreadable directory must not silently free a
-      // row the user never touched).
-      if (folded !== null && directoryNames.some((entry) => personNameKey(entry) === folded)) {
-        for (const [otherLabel, otherName] of Object.entries(nextSelected)) {
-          if (otherLabel !== label && personNameKey(otherName) === folded) {
-            batch.push({ label: otherLabel, name: null });
-            // The release shows at once, like the assignment itself: it is
-            // part of the same decision, and the rollback on rejection
-            // restores every batch row, released rows included.
-            nextSelected[otherLabel] = null;
-          }
-        }
-      }
-    }
     selectedRef.current = nextSelected;
     setSelected(nextSelected);
     setRowErrors((current) => {
@@ -743,7 +799,7 @@ export function SpeakersPanel({
       return rest;
     });
     setPanelError(null);
-    saveQueueRef.current.push(batch);
+    saveQueueRef.current.push({ label, name });
     void pumpSaves();
   };
 

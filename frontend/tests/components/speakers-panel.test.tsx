@@ -1217,6 +1217,109 @@ test('empty panel shows the diarization hint', async () => {
   expect(text(instance)).toContain(en.speakers.failures.unavailable);
 });
 
+test('a refetch failure after a committed save keeps the saved name and reports no failure', async () => {
+  speakers = [
+    { label: 'speaker_0', speaker_name: null, segment_count: 2, first_start_time: 0 },
+  ];
+  directory = ['Alex'];
+
+  const instance = await render();
+  await openPanel(instance);
+
+  // The backend accepted the name; only the transcript refresh afterwards fails.
+  // A failed refetch is not a failed save: it must neither roll the row back
+  // nor claim a save failure for a save that succeeded.
+  onRefetchTranscripts.mockRejectedValueOnce(new Error('refetch exploded'));
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Alex');
+
+  expect(assignCalls()).toHaveLength(1);
+  // The committed name stays displayed as the confirmation it always was.
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Alex');
+  // And the failure is not reported as a save failure anywhere: no row error,
+  // no panel error, no closed-panel toast.
+  expect(instanceText(speakerRow(instance, 'speaker_0'))).not.toContain('refetch exploded');
+  expect(text(instance)).not.toContain('refetch exploded');
+  expect(notify).not.toHaveBeenCalled();
+});
+
+test('a typed name another row holds hands the person over even when the directory could not be read', async () => {
+  speakers = [
+    { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
+    { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
+  ];
+  // The directory read failed: the picker offers only typing, and the list
+  // must never be the condition for a release — the other row holding the
+  // name is (spec hand-over decision). Without the release the backend's
+  // resulting-state check refuses the assignment and the row rolls back.
+  directoryError = 'database is locked';
+
+  const instance = await render();
+  await openPanel(instance);
+
+  await typeName(instance, 'speaker_1', 'Alex');
+  await clickButton(speakerRow(instance, 'speaker_1'), 'Create „Alex“');
+
+  // One atomic swap-shaped batch: the assignment plus the previous holder's
+  // release, even though no directory entry ever listed the name.
+  expect(assignCalls()).toEqual([
+    [
+      'api_assign_meeting_speakers',
+      {
+        meetingId: 'meeting-a',
+        assignments: [
+          { label: 'speaker_1', name: 'Alex' },
+          { label: 'speaker_0', name: null },
+        ],
+      },
+    ],
+  ]);
+  // The double accepted the swap; both rows show the new truth.
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('Alex');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('No name');
+});
+
+test('a queued hand-over releases according to the saved state at send time, not an uncommitted display', async () => {
+  speakers = [
+    { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
+    { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
+  ];
+  directory = ['Alex', 'Maria'];
+  holdAssignments = true;
+
+  const instance = await render();
+  await openPanel(instance);
+
+  // The first save is refused, so its display change (speaker_0 leaving Alex)
+  // stays uncommitted and the rollback lands only when it settles.
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Maria');
+  expect(assignCalls()).toHaveLength(1);
+
+  // While that save runs, the other row hands Alex to itself. Against the
+  // uncommitted display speaker_0 has already left Alex, so nothing seems to
+  // need a release; against the saved state — what the refused save returns
+  // to — speaker_0 still holds the name.
+  await clickOption(instance, 'speaker_1', 'Alex');
+  expect(assignCalls()).toHaveLength(1);
+
+  // The refusal settles first (both rows back to their saved names), and only
+  // then the queued batch goes out: it must carry speaker_0's release, built
+  // from the freshest saved state at that moment, or the backend refuses the
+  // swap the owner hint just promised.
+  await rejectAssignment(0, 'database is locked');
+  expect(assignCalls()).toHaveLength(2);
+  expect(assignCalls()[1][1]).toEqual({
+    meetingId: 'meeting-a',
+    assignments: [
+      { label: 'speaker_1', name: 'Alex' },
+      { label: 'speaker_0', name: null },
+    ],
+  });
+
+  await releaseAssignment(1);
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('Alex');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('No name');
+});
+
 // --- Manual diarization from the panel ------------------------------------
 
 function diarizeButton(instance: ReactTestRenderer) {
@@ -1411,15 +1514,12 @@ test('the manual run does not toast: the panel itself answers the action', async
   expect(notify).not.toHaveBeenCalled();
 });
 
-test('a conflict lands on the edited row, not on the speaker number from the message', async () => {
-  // The backend says "already assigned to Speaker 1", but the row the user
-  // just edited is the second one. The message must land there, and the
-  // rejected row must roll back to its last saved (empty) name.
-  //
-  // The conflict is staged by typing a name the directory does not list (so
-  // the picker cannot block it beforehand) in a different case than the saved
-  // name: the backend still rejects the pair, and the panel must place its
-  // message on the row the user edited.
+test('a typed name that matches another row’s current name is a hand-over, not a conflict', async () => {
+  // A typed name the directory does not list is the "Create" path; when it
+  // matches the name another row currently holds, it is the same hand-over as
+  // picking the held option: one swap-shaped batch the backend accepts, so
+  // the row is never punished for choosing a name the hint already showed as
+  // held. The folded match ignores case and surrounding whitespace.
   speakers = [
     {
       label: 'speaker_0',
@@ -1445,24 +1545,25 @@ test('a conflict lands on the edited row, not on the speaker number from the mes
   expect(assignCalls()).toEqual([
     [
       'api_assign_meeting_speakers',
-      { meetingId: 'meeting-a', assignments: [{ label: 'speaker_1', name: 'aLeX' }] },
+      {
+        meetingId: 'meeting-a',
+        assignments: [
+          { label: 'speaker_1', name: 'aLeX' },
+          { label: 'speaker_0', name: null },
+        ],
+      },
     ],
   ]);
-  const edited = instanceText(speakerRow(instance, 'speaker_1'));
-  expect(edited).toContain('this person is already assigned to Speaker 1');
-  // The rejected choice is rolled back: the row shows its last saved name.
-  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('No name');
-  expect(instanceText(speakerRow(instance, 'speaker_0'))).not.toContain(
-    'already assigned',
-  );
-  // The panel stays open so the user can fix the row; nothing refreshed,
-  // because nothing was stored; and no toast competes with the row's message.
-  expect(speakerRow(instance, 'speaker_1')).toBeDefined();
-  expect(onRefetchTranscripts).not.toHaveBeenCalled();
+  // The double accepted the swap: the person ends up on one row only.
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('aLeX');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('No name');
+  // Nothing failed, so no row error, no toast; the transcript refreshed once.
+  expect(text(instance)).not.toContain('already assigned');
   expect(notify).not.toHaveBeenCalled();
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(1);
 });
 
-test('a conflict with a just-saved name lands on the row being edited', async () => {
+test('a row choosing another row’s just-saved name hands the person over', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -1482,22 +1583,29 @@ test('a conflict with a just-saved name lands on the row being edited', async ()
   const instance = await render();
   await openPanel(instance);
 
-  // The first name saves; the second, folded-equal choice is refused by the
-  // backend's resulting-state check.
+  // The first name saves; a folded-equal choice on the second row is the same
+  // hand-over as picking a held option — the release is built from the saved
+  // state, which already includes the first row's just-committed name.
   await typeName(instance, 'speaker_0', 'Maria');
   await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Maria“');
   await typeName(instance, 'speaker_1', ' maria ');
   await clickButton(speakerRow(instance, 'speaker_1'), 'Create „maria“');
 
   expect(assignCalls()).toHaveLength(2);
+  expect(assignCalls()[1][1]).toEqual({
+    meetingId: 'meeting-a',
+    assignments: [
+      { label: 'speaker_1', name: 'maria' },
+      { label: 'speaker_0', name: null },
+    ],
+  });
+  // Nobody is refused: the person ends on one row, the previous holder is
+  // released, and both saves refreshed the transcript.
   const rendered = text(instance);
-  expect(rendered).toContain('this person is already assigned to Speaker 1');
-  expect(instanceText(speakerRow(instance, 'speaker_1'))).toContain('already assigned');
-  // Only the refused row rolled back; the first row's saved name stands.
-  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('No name');
-  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Maria');
-  // The transcript refreshed once — for the save that succeeded.
-  expect(onRefetchTranscripts).toHaveBeenCalledTimes(1);
+  expect(rendered).not.toContain('already assigned');
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('maria');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('No name');
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(2);
 });
 
 test('a rejected save rolls the row back to its last saved name', async () => {
