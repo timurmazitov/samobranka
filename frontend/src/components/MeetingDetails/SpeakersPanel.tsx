@@ -803,7 +803,8 @@ export function SpeakersPanel({
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="flex items-baseline gap-1.5">
-                      {/* The cue toggle (spec UI decision): next to the label,
+                      <span className="text-sm font-medium">{displayLabel(row.label)}</span>
+                      {/* The cue toggle (spec UI decision): after the label,
                           aria-label + title from the same string, like the
                           player panel's buttons. Unpublished controls (no
                           player at all) leave the button inert — the same
@@ -813,7 +814,7 @@ export function SpeakersPanel({
                           type="button"
                           size="icon"
                           variant="ghost"
-                          className="-ml-1.5 h-6 w-6"
+                          className="h-6 w-6"
                           data-testid={`speaker-cue-${row.label}`}
                           aria-label={cueLabelText}
                           title={cueLabelText}
@@ -832,7 +833,6 @@ export function SpeakersPanel({
                           )}
                         </Button>
                       )}
-                      <span className="text-sm font-medium">{displayLabel(row.label)}</span>
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {t('speakers.segmentCount', { count: row.segment_count })}
