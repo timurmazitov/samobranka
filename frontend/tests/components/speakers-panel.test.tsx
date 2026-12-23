@@ -103,7 +103,9 @@ afterAll(() => {
   mock.module('../../src/components/ui/dropdown-menu', () => originalDropdownMenu);
 });
 
-const notify = mock(() => {});
+// Variadic so a test can read the message off `notify.mock.calls` (e.g. the
+// closed-panel save-failure toast) without losing the shared single-mock shape.
+const notify = mock((..._args: unknown[]) => {});
 mock.module('sonner', () => ({
   toast: { info: notify, error: notify, success: notify, warning: notify },
 }));
@@ -138,6 +140,15 @@ async function releaseAssignment(index = assignWaiters.length - 1) {
   const waiter = assignWaiters[index];
   await act(async () => {
     waiter.resolve(applyAssignments(waiter.assignments));
+  });
+}
+
+/** Rejects the `index`-th held assignment (the newest by default) and lets
+ * the panel process what its rejection triggers. */
+async function rejectAssignment(index = assignWaiters.length - 1, error: string) {
+  const waiter = assignWaiters[index];
+  await act(async () => {
+    waiter.reject(error);
   });
 }
 
@@ -1065,6 +1076,108 @@ test('closing the sheet keeps the chosen name — there is nothing to discard', 
   expect(text(instance)).toContain('Ghost');
 });
 
+test('the panel has no footer: neither Done nor Cancel is offered', async () => {
+  speakers = [
+    {
+      label: 'speaker_0',
+      speaker_name: 'Alex',
+      segment_count: 2,
+      first_start_time: 0,
+    },
+  ];
+  directory = ['Alex'];
+
+  const instance = await render();
+  await openPanel(instance);
+
+  // Every choice saves itself, so the commit step is gone entirely — the panel
+  // closes via its close button, Escape, or an outside click only.
+  const rendered = text(instance);
+  expect(rendered).not.toContain('Done');
+  expect(rendered).not.toContain('Cancel');
+});
+
+test('closing while a save is in flight neither blocks the close nor loses the change', async () => {
+  speakers = [
+    {
+      label: 'speaker_0',
+      speaker_name: null,
+      segment_count: 2,
+      first_start_time: 0,
+    },
+  ];
+  directory = ['Alex'];
+  holdAssignments = true;
+
+  const instance = await render();
+  await openPanel(instance);
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Alex');
+  expect(assignCalls()).toHaveLength(1);
+
+  // The user is never trapped by a slow request: Escape / outside click close
+  // the panel even while the save is still running.
+  await act(async () => sheetOnOpenChange?.(false));
+  expect(text(instance)).not.toContain('segments');
+
+  // Closing cancels nothing: the save completes on its own.
+  await releaseAssignment(0);
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(1);
+
+  // And the change stands: reopening reloads the saved name from the backend.
+  await openPanel(instance);
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Alex');
+});
+
+test('a save that settles after the panel closed still refreshes the transcript', async () => {
+  speakers = [
+    {
+      label: 'speaker_0',
+      speaker_name: null,
+      segment_count: 2,
+      first_start_time: 0,
+    },
+  ];
+  directory = ['Alex'];
+  holdAssignments = true;
+
+  const instance = await render();
+  await openPanel(instance);
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Alex');
+  await act(async () => sheetOnOpenChange?.(false));
+  expect(onRefetchTranscripts).not.toHaveBeenCalled();
+
+  // The refetch is the panel's prop callback, not a rendered concern: the
+  // chips behind the sheet refresh when the save settles, closed or not.
+  await releaseAssignment(0);
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(1);
+});
+
+test('a save that fails after the panel closed raises an error toast', async () => {
+  speakers = [
+    {
+      label: 'speaker_0',
+      speaker_name: null,
+      segment_count: 2,
+      first_start_time: 0,
+    },
+  ];
+  directory = ['Alex'];
+  holdAssignments = true;
+
+  const instance = await render();
+  await openPanel(instance);
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Alex');
+  await act(async () => sheetOnOpenChange?.(false));
+
+  // The refusal arrives when there is no row left to carry it: the failure
+  // must not be silent, so it surfaces as a toast (spec story 16).
+  await rejectAssignment(0, 'database is locked');
+  const en = (await import('../../src/i18n/locales/en/translation.json')).default;
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify.mock.calls[0][0]).toBe(en.speakers.saveFailed);
+  expect(onRefetchTranscripts).not.toHaveBeenCalled();
+});
+
 test('a typed query that was never chosen saves nothing and is gone on reopen', async () => {
   speakers = [
     {
@@ -1079,7 +1192,10 @@ test('a typed query that was never chosen saves nothing and is gone on reopen', 
   await openPanel(instance);
 
   await typeName(instance, 'speaker_0', 'Ghost');
-  await clickButton(instance, 'Cancel');
+  // The sheet's close affordance (its button, Escape, or an outside click all
+  // route through onOpenChange): closing never discards, and here there was
+  // simply nothing to save.
+  await act(async () => sheetOnOpenChange?.(false));
 
   // Typing alone is not a decision: no option was chosen, nothing was saved.
   expect(assignCalls()).toHaveLength(0);

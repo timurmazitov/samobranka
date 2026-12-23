@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, Pause, Play, RotateCw, Sparkles, Users } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
@@ -277,6 +277,13 @@ export function SpeakersPanel({
   const speakersRef = useRef<MeetingSpeaker[]>([]);
   const selectedRef = useRef<Record<string, string | null>>({});
   /**
+   * Whether the sheet is open right now, mirrored for the save pump: a save
+   * whose refusal arrives after the panel was closed has no row left to carry
+   * its message, so it must surface as a toast instead (spec story 16).
+   */
+  const openRef = useRef(open);
+  openRef.current = open;
+  /**
    * The save queue: every selection enqueues one self-contained batch and the
    * pump sends them one at a time, so two saves never read each other's
    * uncommitted state. A ref (not state) because it is plumbing: the only
@@ -377,7 +384,7 @@ export function SpeakersPanel({
 
   /**
    * Reads the whole people directory. Called once per panel open and again
-   * after a successful Done, because saving may have created a person.
+   * after a successful save, because saving may have created a person.
    *
    * A failed read is not fatal: the names list stays empty, `No name` and
    * "create from what was typed" keep working, and the error is shown inside
@@ -558,9 +565,9 @@ export function SpeakersPanel({
       onOpenChange(true);
       return;
     }
-    // While a save is in flight, Escape / outside click must not close the
-    // sheet (ticket 04 of this spec replaces this gate with a no-loss close).
-    if (isSaving) return;
+    // Closing is never blocked — not even by an in-flight save: the user is
+    // never trapped by a slow request, and there is nothing to discard. The
+    // save completes on its own and its refetch still fires when it settles.
     stopCue();
     onOpenChange(false);
   };
@@ -659,6 +666,17 @@ export function SpeakersPanel({
       }
       selectedRef.current = nextSelected;
       setSelected(nextSelected);
+      if (!openRef.current) {
+        // The panel was closed before the refusal arrived: there is no row
+        // left to carry the message, so the failure surfaces as a toast — a
+        // lost change must never be silent (spec story 16). The raw backend
+        // detail stays in the diagnostic log.
+        console.warn('Failed to save speaker names:', error);
+        toast.error(t('speakers.saveFailed'), {
+          description: t('speakers.saveFailedDescription'),
+        });
+        return;
+      }
       // Place the refusal on the rows it is about (reuse the existing
       // row-error / conflict-label detection).
       const conflicting = conflictLabels(batch);
@@ -942,18 +960,6 @@ export function SpeakersPanel({
         </div>
 
         {panelError && <p className="text-sm text-destructive dark:text-red-500">{panelError}</p>}
-
-        {/* The commit step is gone — every choice already saved itself. These
-            buttons stay only as close affordances until the footer is removed
-            in its own ticket. */}
-        <SheetFooter className="gap-2">
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSaving}>
-            {t('common.cancel')}
-          </Button>
-          <Button onClick={() => handleOpenChange(false)} disabled={isSaving || isLoading}>
-            {t('speakers.done')}
-          </Button>
-        </SheetFooter>
       </SheetContent>
     </Sheet>
   );
