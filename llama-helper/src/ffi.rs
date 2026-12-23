@@ -518,8 +518,9 @@ impl LlamaRuntime {
     }
 
     /// Loads the runtime from an explicit directory, gating on the pinned
-    /// ABI before the runtime is used: version check first, then backend
-    /// init + explicit module load from this directory, then the
+    /// ABI before the runtime is used: version check first, then the
+    /// explicit module load from this directory (BEFORE backend init — see
+    /// the load-order comment below), then llama's backend init, then the
     /// device-registration check (module docs).
     pub fn load_from(dir: &Path) -> Result<LlamaRuntime, FfiError> {
         // The explicit loads below follow this sequence: ggml-base and ggml
@@ -544,15 +545,35 @@ impl LlamaRuntime {
         let version = api.version();
         check_llama_version(&version)?;
 
-        // Initialize llama + load every backend module from this directory
-        // (the explicit path beats the default exe-dir search).
-        unsafe { (api.backend_init)() };
+        // Load every backend module from this directory BEFORE initializing
+        // llama — the order is the production crash fix, not a style choice.
+        // Upstream's llama_backend_init (llama.cpp at b12774) autoloads the
+        // registry via ggml_backend_load_all() with the DEFAULT search paths
+        // (compiled-in GGML_BACKEND_DIR, the process's own exe directory, the
+        // cwd) whenever the registry is still empty. The sidecar's exe sits
+        // in the install root, where the transcribe.cpp runtime's same-named
+        // ggml-vulkan.dll / ggml-cpu-*.dll lie flat (tauri.windows.conf.json
+        // maps that runtime to "."), so an exe-dir autoload registers
+        // transcribe.cpp's Vulkan module and — because Windows reuses the
+        // first loaded same-named module — the pinned runtime's
+        // llama-runtime\ggml-vulkan.dll never enters the process. That
+        // foreign device then asserted "unsupported buffer type" and crashed
+        // the sidecar when the pinned loader placed q6_K tensors in
+        // CPU_REPACK buffers (Samobranka.log, GGML_ASSERT in a
+        // transcribe.cpp build path). Loading explicitly from the runtime
+        // directory first registers the pinned modules, after which
+        // llama_backend_init's `if (!ggml_backend_reg_count())` guard skips
+        // the autoload entirely.
         let dir_c =
             CString::new(dir.to_string_lossy().as_bytes()).map_err(|_| FfiError::LibraryLoad {
                 path: dir.to_path_buf(),
                 detail: "runtime directory path contains an interior NUL byte".to_string(),
             })?;
         unsafe { (ggml.backend_load_all_from_path)(dir_c.as_ptr()) };
+
+        // Initialize llama (f16 tables + the guarded autoload, which is a
+        // no-op now that the registry above registered devices).
+        unsafe { (api.backend_init)() };
 
         // Gate 2: the backend modules must actually have registered — a
         // module built against a different GGML_BACKEND_API_VERSION is

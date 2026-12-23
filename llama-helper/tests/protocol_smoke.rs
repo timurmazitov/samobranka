@@ -183,6 +183,30 @@ fn happy_path(runtime_dir: &Path, model: &Path) {
         "generate after backend switch must succeed (upstream CPU degradation): {switch:?}"
     );
     let stderr = sidecar.finish();
+
+    // Backend-isolation guard (the production crash fix): every backend the
+    // registry loaded must come from the pinned runtime directory. A
+    // load_backend line naming a path elsewhere means llama_backend_init's
+    // guarded autoload fired (compiled-in GGML_BACKEND_DIR / the process's
+    // exe dir / the cwd) and a foreign same-named module entered the process
+    // — on Windows that foreign ggml-vulkan.dll shadows the pinned one
+    // because LoadLibrary reuses the first loaded same-named module, which
+    // is what crashed the sidecar with transcribe.cpp's GGML_ASSERT
+    // "unsupported buffer type" (Samobranka.log). Release runtimes may
+    // suppress these INFO lines, so an absence of load_backend lines passes.
+    let runtime_prefix = runtime_dir.display().to_string();
+    let stray: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("load_backend: loaded"))
+        .filter(|line| !line.contains(&runtime_prefix))
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "a ggml backend was loaded outside the pinned runtime directory \
+         ({runtime_prefix}) — the exe-dir/cwd autoload must stay suppressed:\n{}\n{stderr}",
+        stray.join("\n")
+    );
+
     let loads = stderr.matches("📥 Loading model:").count();
     assert!(
         loads >= 2,

@@ -244,7 +244,14 @@ Get-ChildItem frontend\src-tauri\llama-runtime
 установки и ручная dev-раскладка), затем — только в debug-сборках — в
 `frontend\src-tauri\llama-runtime` (поиск — `llama-helper/src/runtime.rs`).
 Архив upstream плоский (без корневого каталога), поэтому распаковка идёт без
-strip.
+strip. Изоляция завершается на стороне sidecar'а: он регистрирует ggml-модули
+явно из разрешённого каталога рантайма **до** `llama_backend_init`, поэтому
+защищённая автозагрузка upstream (ищущая при пустом реестре в каталоге самого
+`.exe` — то есть в корне установки с плоско лежащим `ggml-vulkan.dll` от
+transcribe.cpp) не срабатывает. Без этого порядка чужой Vulkan-модуль затенял
+запиненный (Windows не грузит вторую копию DLL с уже занятым именем) и
+загрузка модели падала на `GGML_ASSERT` transcribe.cpp «unsupported buffer
+type» (см. `llama-helper/src/ffi.rs`, `LlamaRuntime::load_from`).
 
 **MIT-лицензия.** Win-архив upstream содержит только `LICENSE-LLVM-OpenMP`
 (для идущей в комплекте `libomp.dll`), а MIT `LICENSE` llama.cpp — нет.
