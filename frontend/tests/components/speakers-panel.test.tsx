@@ -192,11 +192,13 @@ const modelClient = { getAvailableModels };
  * A faithful double of the backend's batch command: applies the assignments to
  * the stored rows, rejects a person two rows would hold (the resulting-state
  * check, in the backend's own wording), and answers with the refreshed panel —
- * the real command's documented contract.
+ * the real command's documented contract. A `let` binding so one test can wrap
+ * it with the backend's find-or-create (registering a saved new name in the
+ * directory) and restore the plain double afterwards.
  */
-function applyAssignments(
+let applyAssignments = (
   assignments: Array<{ label: string; name: string | null }>,
-): MeetingSpeaker[] {
+): MeetingSpeaker[] => {
   const desired = new Map(speakers.map((row) => [row.label, row.speaker_name]));
   for (const assignment of assignments) {
     desired.set(assignment.label, assignment.name);
@@ -719,6 +721,60 @@ test('a broken directory still allows creating a new person from what was typed'
       { meetingId: 'meeting-a', assignments: [{ label: 'speaker_0', name: 'Ghost' }] },
     ],
   ]);
+});
+
+test('creating a person registers it in the directory and the name becomes selectable for other rows', async () => {
+  // The backend's find-or-create is part of the assign command: saving a name
+  // the directory does not list registers that person. The double mirrors that
+  // so the test observes registration through the directory read, the same
+  // seam the panel uses.
+  speakers = [
+    { label: 'speaker_0', speaker_name: null, segment_count: 2, first_start_time: 0 },
+    { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
+  ];
+  directory = ['Анна'];
+  const plainApplyAssignments = applyAssignments;
+  try {
+    applyAssignments = (assignments) => {
+      const panel = plainApplyAssignments(assignments);
+      for (const assignment of assignments) {
+        if (assignment.name !== null && !directory.includes(assignment.name)) {
+          directory.push(assignment.name);
+        }
+      }
+      return panel;
+    };
+
+    const instance = await render();
+    await openPanel(instance);
+    const directoryReadsOnOpen = directoryCalls().length;
+
+    // The Create path is an ordinary instant save with the typed name: one
+    // immediate batch, no commit step.
+    await typeName(instance, 'speaker_0', 'Мария');
+    await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Мария“');
+    expect(assignCalls()).toEqual([
+      [
+        'api_assign_meeting_speakers',
+        { meetingId: 'meeting-a', assignments: [{ label: 'speaker_0', name: 'Мария' }] },
+      ],
+    ]);
+
+    // The save may have created a person, so the directory is re-read without
+    // closing or reopening the panel, and the other row's picker already offers
+    // the new name — in the shared alphabetical order — without reopening.
+    expect(directoryCalls().length).toBe(directoryReadsOnOpen + 1);
+    expect(pickerOptions(instance, 'speaker_1')).toEqual(['No name', 'Анна', 'Мария']);
+    // The row that holds the new name keeps it selectable (its own choice is
+    // never blocked by its own ownership).
+    const own = pickerOptionEntries(instance, 'speaker_0').find(
+      (option) => option.text === 'Мария',
+    );
+    expect(own).toBeDefined();
+    expect(own!.disabled).toBeFalse();
+  } finally {
+    applyAssignments = plainApplyAssignments;
+  }
 });
 
 test('a saved name is in the list on the next open, because the directory is re-read', async () => {
