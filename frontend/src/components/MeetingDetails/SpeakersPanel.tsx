@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, Pause, Play, RotateCw, Sparkles, Users } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -53,10 +52,9 @@ interface SpeakerNamePickerProps {
   /** Why the directory could not be read, shown inside the open list. */
   directoryError?: string | null;
   /**
-   * Folded names already claimed by a row of this panel's draft, mapped to the
-   * row labels that claim them. A name is unavailable only when every claimant
-   * is another row: the row that holds it in the draft keeps it selectable, so
-   * a name can be handed over between rows.
+   * Folded names already claimed by a row of this panel, mapped to the row
+   * labels that claim them. A name is unavailable only when every claimant is
+   * another row: the row that holds it keeps it selectable.
    */
   nameOwners?: ReadonlyMap<string, readonly string[]>;
   disabled?: boolean;
@@ -73,8 +71,7 @@ interface SpeakerNamePickerProps {
  *
  * A person this meeting already gave to another speaker stays in the list but
  * is genuinely unavailable — disabled in cmdk, so it is skipped by the keyboard
- * and fires no selection — and says which speaker holds it. The rule is checked
- * before Done, not left to the backend's error message.
+ * and fires no selection — and says which speaker holds it.
  */
 function SpeakerNamePicker({
   label,
@@ -94,7 +91,7 @@ function SpeakerNamePicker({
     if (!open) setQuery('');
   }, [open]);
 
-  /** The other speaker holding this name in the draft, if any. */
+  /** The other speaker holding this name, if any. */
   const ownerOf = (name: string): string | null => {
     const folded = personNameKey(name);
     if (!folded) return null;
@@ -221,9 +218,11 @@ interface SpeakersPanelProps {
 }
 
 /**
- * Right-hand sheet listing the meeting's diarized speakers. Every edit stays in
- * a local draft; Done sends one batch assignment, while Escape / outside click /
- * Cancel just throw the draft away.
+ * Right-hand sheet listing the meeting's diarized speakers. Every name choice
+ * saves itself: choosing a name issues the batch assignment command for that
+ * row at once, so closing the panel — by its button, Escape, or an outside
+ * click — can never discard a decision. A rejected save rolls the affected
+ * rows back to their last saved names and explains itself on those rows.
  *
  * When the meeting has no labels the panel is no longer a dead end: it offers a
  * manual diarization run, which also covers meetings recorded before the model
@@ -240,7 +239,13 @@ export function SpeakersPanel({
 }: SpeakersPanelProps) {
   const { t } = useTranslation();
   const [speakers, setSpeakers] = useState<MeetingSpeaker[]>([]);
-  const [draft, setDraft] = useState<Record<string, string | null>>({});
+  /**
+   * The name each row shows: the last saved one, or the just-chosen one while
+   * its save is in flight. This is the panel's current truth for the pickers
+   * (values, ownership hints); the `speakers` rows stay the rollback source —
+   * only what the backend confirmed is "saved".
+   */
+  const [selected, setSelected] = useState<Record<string, string | null>>({});
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -266,6 +271,21 @@ export function SpeakersPanel({
   const [hasRuntime, setHasRuntime] = useState<boolean | null>(null);
   // Guards against a second click landing before the disabled state renders.
   const diarizingRef = useRef(false);
+  /**
+   * Latest-value mirrors for the save pump: a save that settles must roll back
+   * and place its error against the rows and names current at settle time, not
+   * against the snapshot the enqueue captured.
+   */
+  const speakersRef = useRef<MeetingSpeaker[]>([]);
+  const selectedRef = useRef<Record<string, string | null>>({});
+  /**
+   * The save queue: every selection enqueues one self-contained batch and the
+   * pump sends them one at a time, so two saves never read each other's
+   * uncommitted state. A ref (not state) because it is plumbing: the only
+   * rendered consequence is the `isSaving` picker gate.
+   */
+  const saveQueueRef = useRef<SpeakerAssignment[][]>([]);
+  const saveInFlightRef = useRef(false);
 
   /**
    * The meeting audio player's published controls (speaker voice preview,
@@ -337,12 +357,21 @@ export function SpeakersPanel({
       const panel = await invoke<MeetingSpeaker[]>('api_get_meeting_speakers', {
         meetingId,
       });
+      speakersRef.current = panel;
       setSpeakers(panel);
-      setDraft(Object.fromEntries(panel.map((row) => [row.label, row.speaker_name ?? null])));
+      // The saved names are each row's starting selection and its rollback
+      // target until a save confirms a new one.
+      const names = Object.fromEntries(
+        panel.map((row) => [row.label, row.speaker_name ?? null]),
+      );
+      selectedRef.current = names;
+      setSelected(names);
     } catch (error) {
       setLoadError(String(error));
+      speakersRef.current = [];
       setSpeakers([]);
-      setDraft({});
+      selectedRef.current = {};
+      setSelected({});
     } finally {
       setIsLoading(false);
     }
@@ -370,13 +399,13 @@ export function SpeakersPanel({
     }
   }, []);
 
-  // Load on open only (and drop the draft when the sheet closes).
+  // Load on open only (and drop the panel-local view when the sheet closes;
+  // a reopen always reloads the saved state from the backend).
   useEffect(() => {
     if (open) {
       void loadSpeakers();
       void loadDirectory();
     } else {
-      setDraft({});
       setRowErrors({});
       setPanelError(null);
       setDiarizationReason(null);
@@ -513,16 +542,13 @@ export function SpeakersPanel({
     }
   };
 
-  const resetDraft = () => {
-    setDraft({});
-    setRowErrors({});
-    setPanelError(null);
-    // Stop-условия (spec story 17): leaving the sheet — by any door, Done
-    // included — pauses the cue and leaves segment mode, so no sound stays
-    // behind the closed panel. Only while this panel actually cued: closing
-    // the panel must not pause playback the player panel started itself.
-    // Meeting switches need nothing here: the player resets because the page
-    // keys the tab subtree per meeting.
+  const stopCue = () => {
+    // Stop-условия (spec story 17): leaving the sheet — by any door — pauses
+    // the cue and leaves segment mode, so no sound stays behind the closed
+    // panel. Only while this panel actually cued: closing the panel must not
+    // pause playback the player panel started itself. Meeting switches need
+    // nothing here: the player resets because the page keys the tab subtree
+    // per meeting.
     if (cueLabel !== null) {
       setCueLabel(null);
       audioControls?.stopSegment();
@@ -534,116 +560,148 @@ export function SpeakersPanel({
       onOpenChange(true);
       return;
     }
-    // While a save is in flight, Escape / outside click must not close the sheet.
+    // While a save is in flight, Escape / outside click must not close the
+    // sheet (ticket 04 of this spec replaces this gate with a no-loss close).
     if (isSaving) return;
-    resetDraft();
+    stopCue();
     onOpenChange(false);
   };
 
-  const setRowValue = (label: string, name: string | null) => {
-    setDraft((previous) => ({ ...previous, [label]: name }));
-    setRowErrors((previous) => {
-      if (!previous[label]) return previous;
-      const { [label]: _dropped, ...rest } = previous;
-      return rest;
-    });
-  };
-
   /**
-   * Who holds each folded name in the current draft, per row label.
+   * Who holds each folded name, per row label, from the rows' current names.
    *
-   * Ownership is read from the draft rather than the saved rows so that a name
-   * can be handed over: clearing one row frees the name immediately, and a row
-   * that already owns a name keeps it selectable. A name with more than one
-   * claimant (only reachable by typing it twice) stays blocked for a row that
-   * is not among the claimants.
+   * Ownership is read from the current (saved or just-chosen) name so a row
+   * that holds a name keeps it selectable and another row sees the owner hint.
    */
   const nameOwners = useMemo(() => {
     const owners = new Map<string, string[]>();
     for (const row of speakers) {
-      const folded = personNameKey(draft[row.label] ?? null);
+      const folded = personNameKey(selected[row.label] ?? null);
       if (!folded) continue;
       const claimants = owners.get(folded);
       if (claimants) claimants.push(row.label);
       else owners.set(folded, [row.label]);
     }
     return owners;
-  }, [speakers, draft]);
+  }, [speakers, selected]);
 
   /**
    * Finds the rows a "this person is already assigned to…" error is about.
    *
    * Within one meeting a person holds only one label, so the conflict is a pair
-   * of rows whose names are equal ignoring case and surrounding whitespace —
-   * including a draft that just copies another row's saved name, which the
-   * backend's message names by that row's old speaker number. Only rows whose
-   * draft changed in this batch are reported, because they are what the user is
-   * looking at; an empty result means the caller falls back to the message.
+   * of rows whose names are equal ignoring case and surrounding whitespace. The
+   * attempted names come from the batch itself and the other rows' names from
+   * the live display, so the detection works whether it runs before or after
+   * the rollback. Only batch rows are reported — they are what the user just
+   * edited and is looking at; an empty result means the caller falls back to
+   * the message. Reads the live refs, not the render closure: the queue's pump
+   * runs outside the render that started it.
    */
-  const conflictLabels = (): string[] => {
-    const names = speakers.map((row) => ({
-      label: row.label,
-      name: personNameKey(draft[row.label] ?? null),
-      changed: (draft[row.label] ?? null) !== (row.speaker_name ?? null),
-    }));
-    return names
-      .filter(
-        (row) =>
-          row.changed &&
-          row.name !== null &&
-          names.some((other) => other.label !== row.label && other.name === row.name),
-      )
-      .map((row) => row.label);
+  const conflictLabels = (batch: SpeakerAssignment[]): string[] => {
+    const displayKey = (label: string) => personNameKey(selectedRef.current[label] ?? null);
+    return batch
+      .filter((assignment) => {
+        if (assignment.name === null) return false;
+        const folded = personNameKey(assignment.name);
+        return (
+          folded !== null &&
+          speakersRef.current.some(
+            (row) => row.label !== assignment.label && displayKey(row.label) === folded,
+          )
+        );
+      })
+      .map((assignment) => assignment.label);
   };
 
-  const handleDone = async () => {
+  /**
+   * Sends queued save batches one at a time. Only one save runs at a time and
+   * each carries its row's full assignment, so saves cannot read each other's
+   * uncommitted bindings. On a rejection only the batch's rows roll back to
+   * their last saved names — everything earlier is already committed — and the
+   * refusal is placed on the rows it is about, reusing the panel's row-error
+   * and conflict-label detection.
+   */
+  const pumpSaves = async () => {
+    if (saveInFlightRef.current) return;
     if (!meetingId) return;
+    const batch = saveQueueRef.current.shift();
+    if (!batch) return;
 
-    const assignments: SpeakerAssignment[] = speakers
-      .filter((row) => (draft[row.label] ?? null) !== (row.speaker_name ?? null))
-      .map((row) => ({ label: row.label, name: draft[row.label] ?? null }));
-
-    if (assignments.length === 0) {
-      handleOpenChange(false);
-      return;
-    }
-
+    saveInFlightRef.current = true;
     setIsSaving(true);
-    setRowErrors({});
-    setPanelError(null);
     try {
-      await invoke<MeetingSpeaker[]>('api_assign_meeting_speakers', {
+      const panel = await invoke<MeetingSpeaker[]>('api_assign_meeting_speakers', {
         meetingId,
-        assignments,
+        assignments: batch,
       });
-      toast.success(i18n.t('speakers.saved'));
-      // Close directly: `handleOpenChange` blocks while a save is in flight.
-      resetDraft();
-      onOpenChange(false);
-      // Saving may have created a person, so the next open reads the directory
-      // again (and in the meantime the fresh copy is already loaded).
+      // The response is the backend's fresh truth: adopt it as the saved rows
+      // (the rollback source). The displayed names are already correct — each
+      // batch row shows the name the user just chose — and must be left alone,
+      // because another row may be mid-flight toward its own queued save.
+      speakersRef.current = panel;
+      setSpeakers(panel);
+      // Saving may have created a person, so re-read the directory (fire and
+      // forget: the picker keeps working while it is in flight).
       void loadDirectory();
-      // Re-read the paginated transcripts so speaker chips show the new names
-      // without a page reload.
+      // Re-read the paginated transcripts so speaker chips show the new names.
       await onRefetchTranscripts?.();
     } catch (error) {
       const message = String(error);
-      // The panel stays open so the user can fix the pair the backend rejected.
-      const conflicting = conflictLabels();
+      // Roll the batch's rows back to the last saved names: the panel must
+      // never show a name the backend refused to store.
+      const lastSaved = new Map(
+        batch.map((assignment) => [
+          assignment.label,
+          speakersRef.current.find((row) => row.label === assignment.label)?.speaker_name ?? null,
+        ]),
+      );
+      const nextSelected = { ...selectedRef.current };
+      for (const assignment of batch) {
+        nextSelected[assignment.label] = lastSaved.get(assignment.label) ?? null;
+      }
+      selectedRef.current = nextSelected;
+      setSelected(nextSelected);
+      // Place the refusal on the rows it is about (reuse the existing
+      // row-error / conflict-label detection).
+      const conflicting = conflictLabels(batch);
       if (conflicting.length > 0) {
         setRowErrors(Object.fromEntries(conflicting.map((label) => [label, message])));
-        return;
-      }
-      const conflict = /Speaker (\d+)/.exec(message);
-      const label = conflict ? `speaker_${Number(conflict[1]) - 1}` : null;
-      if (label && speakers.some((row) => row.label === label)) {
-        setRowErrors({ [label]: message });
       } else {
-        setPanelError(message);
+        const conflict = /Speaker (\d+)/.exec(message);
+        const label = conflict ? `speaker_${Number(conflict[1]) - 1}` : null;
+        if (label && speakersRef.current.some((row) => row.label === label)) {
+          setRowErrors({ [label]: message });
+        } else {
+          setPanelError(message);
+        }
       }
     } finally {
+      saveInFlightRef.current = false;
       setIsSaving(false);
+      if (saveQueueRef.current.length > 0) void pumpSaves();
     }
+  };
+
+  /**
+   * A name choice saves itself. The row's display updates at once (the value
+   * staying in the selector is the confirmation, spec story 13) and a save for
+   * that one row is queued: the queue's pump sends it as its own batch, waiting
+   * for any earlier save so the backend never reads a half-applied state.
+   */
+  const setRowValue = (label: string, name: string | null) => {
+    const previous = selectedRef.current[label] ?? null;
+    if (previous === name) return;
+    const nextSelected = { ...selectedRef.current, [label]: name };
+    selectedRef.current = nextSelected;
+    setSelected(nextSelected);
+    setRowErrors((current) => {
+      if (!current[label]) return current;
+      const { [label]: _dropped, ...rest } = current;
+      return rest;
+    });
+    setPanelError(null);
+    saveQueueRef.current.push([{ label, name }]);
+    void pumpSaves();
   };
 
   return (
@@ -653,7 +711,8 @@ export function SpeakersPanel({
         className="flex flex-col gap-4 sm:max-w-md"
         // Keep the transcript readable behind the sheet: the user matches names
         // against the lines. The overlay stays mounted, so an outside click
-        // still dismisses the panel and drops the draft.
+        // still dismisses the panel; nothing is left to discard, because every
+        // choice saved itself.
         overlayClassName="bg-transparent"
       >
         <SheetHeader>
@@ -840,7 +899,7 @@ export function SpeakersPanel({
                   </div>
                   <SpeakerNamePicker
                     label={row.label}
-                    value={draft[row.label] ?? null}
+                    value={selected[row.label] ?? null}
                     names={directoryNames}
                     directoryError={directoryError}
                     nameOwners={nameOwners}
@@ -859,12 +918,14 @@ export function SpeakersPanel({
 
         {panelError && <p className="text-sm text-destructive dark:text-red-500">{panelError}</p>}
 
+        {/* The commit step is gone — every choice already saved itself. These
+            buttons stay only as close affordances until the footer is removed
+            in its own ticket. */}
         <SheetFooter className="gap-2">
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSaving}>
             {t('common.cancel')}
           </Button>
-          <Button onClick={handleDone} disabled={isSaving || isLoading}>
-            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          <Button onClick={() => handleOpenChange(false)} disabled={isSaving || isLoading}>
             {t('speakers.done')}
           </Button>
         </SheetFooter>
