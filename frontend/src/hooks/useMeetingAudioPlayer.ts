@@ -106,8 +106,12 @@ export interface MeetingAudioPlayerState {
    * segment's duration (the meeting's stored rate is untouched and returns on
    * the next regular play), and auto-pauses at `endSeconds` on the time
    * ticks. Calling it again switches to the new window in one step; the
-   * regular play/seek/seekBy/seekTo doors clear the boundary. Inert while the
-   * player has no audio — the hook is the one that knows.
+   * regular play/seek/seekBy/seekTo doors clear the boundary. Without a
+   * resolved element the click re-runs the resolve through the ticket-06
+   * attempt door, so a missing or broken file surfaces through the hook's
+   * existing error state (the panel's inline message + retry) instead of
+   * going silently inert (spec story 19). A degenerate window (`end <=
+   * start`, a negative start, or a non-finite bound) is a no-op.
    */
   playSegment: (startSeconds: number, endSeconds: number) => void;
   /**
@@ -353,18 +357,22 @@ export function useMeetingAudioPlayer({
     elementRef.current?.play().catch(() => setError(true));
   }, []);
 
+  // The recurring "this door starts regular playback" shape on a live
+  // element: drop any pending segment boundary (spec story 14) and put the
+  // meeting's remembered rate back after a cue forced 1x (spec story 9: the
+  // store never changed, so the element is all there is to restore; the
+  // rate-sync effect stays quiet while the store is). Shared by `play` and
+  // `seekTo`; the plain seek doors clear only the boundary, via `seek`.
+  const leaveSegmentMode = useCallback((element: MeetingAudioMediaElement) => {
+    segmentEndRef.current = null;
+    element.playbackRate = rateRef.current;
+  }, []);
+
   const play = useCallback(() => {
     const element = elementRef.current;
-    if (element) {
-      // A regular play is a boundary-clearing door (spec story 14) and puts
-      // the remembered rate back on the live element after a cue forced 1x
-      // (spec story 9: the store never changed, so the element is all there
-      // is to restore; the rate-sync effect stays quiet while the store is).
-      segmentEndRef.current = null;
-      element.playbackRate = rateRef.current;
-    }
+    if (element) leaveSegmentMode(element);
     attemptPlay();
-  }, [attemptPlay]);
+  }, [attemptPlay, leaveSegmentMode]);
 
   // The remembered rate reaches the element two ways: at creation (above,
   // for the next meeting) and here, immediately on a live element — a native
@@ -451,30 +459,50 @@ export function useMeetingAudioPlayer({
       if (!element) return;
       seek(seconds);
       // Same door as play (ticket 02): the click starts normal playback, so
-      // the meeting's remembered rate comes back to the live element — a cue
-      // must not leave the timestamp clicks stuck at its forced 1x.
-      element.playbackRate = rateRef.current;
+      // the boundary drops and the meeting's remembered rate comes back to
+      // the live element — a cue must not leave the timestamp clicks stuck
+      // at its forced 1x.
+      leaveSegmentMode(element);
       attemptPlay();
     },
-    [seek, attemptPlay],
+    [seek, attemptPlay, leaveSegmentMode],
   );
 
   // «Воспроизвести отрезок [start, end)» (speaker voice preview, ticket 02):
-  // the bounded window on the hook's own element. Pause first (only one audio
-  // stream sounds), then the clamped seek through the regular door — so the
-  // ticking time keeps flowing through subscribeTime/publishActivity and the
-  // transcript highlight and autoscroll follow the cue unchanged (spec story
-  // 20) — then the forced 1x: the meeting's stored rate is NOT touched (spec
-  // story 9), only the element's native rate, and `play`/`seekTo` restore it.
-  // The armed `end` auto-pauses on the next tick reaching it (see
-  // onTimeUpdate). Calling this again with a new window is the one-call
-  // switch for comparing speakers (spec story 16): the fresh pause/seek/1x
-  // re-arm overwrites the pending boundary. Without audio there is no element
-  // — the seam refuses, exactly like play; the hook is the one that knows.
+  // the bounded window on the hook's own element. A degenerate window (not a
+  // finite pair, negative start, or `end <= start`) is meaningless and is
+  // ignored outright: nothing armed, nothing played, no resolve attempt.
+  // Pause first (only one audio stream sounds), then the clamped seek through
+  // the regular door — so the ticking time keeps flowing through
+  // subscribeTime/publishActivity and the transcript highlight and autoscroll
+  // follow the cue unchanged (spec story 20) — then the forced 1x: the
+  // meeting's stored rate is NOT touched (spec story 9), only the element's
+  // native rate, and `play`/`seekTo` restore it. The armed `end` auto-pauses
+  // on the next tick reaching it (see onTimeUpdate). Calling this again with a
+  // new window is the one-call switch for comparing speakers (spec story 16):
+  // the fresh pause/seek/1x re-arm overwrites the pending boundary. Without a
+  // resolved element the click is NOT inert (spec «Условия показа», story 19):
+  // it goes through the ticket-06 attempt door — the retry's re-resolve — so
+  // a missing or broken file surfaces through the hook's existing error state
+  // (the panel's inline message + retry), the same single error UI a regular
+  // play failure produces, and the button returns to idle on its own.
   const playSegment = useCallback(
     (startSeconds: number, endSeconds: number) => {
+      if (
+        !Number.isFinite(startSeconds) ||
+        !Number.isFinite(endSeconds) ||
+        startSeconds < 0 ||
+        endSeconds <= startSeconds
+      ) {
+        return;
+      }
       const element = elementRef.current;
-      if (!element) return;
+      if (!element) {
+        // The retry door re-runs the resolve effect and plays on success; a
+        // failed or empty resolve sets the error there (ticket 06).
+        setAttempt((n) => n + 1);
+        return;
+      }
       element.pause();
       seek(startSeconds);
       element.playbackRate = 1;

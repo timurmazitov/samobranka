@@ -62,7 +62,9 @@ export interface MeetingAudioControls {
    * (speaker voice preview, spec .scratch/speaker-voice-preview ticket 03):
    * forwarded verbatim from the hook, so the speakers panel — hoisted into
    * the split view's toolbar bar — drives the SAME media element as the rows.
-   * Inert while the player has no audio; the hook is the one that knows.
+   * Without a resolved element the call re-runs the hook's resolve attempt,
+   * so a missing or broken file surfaces through the player panel's inline
+   * error (spec story 19) — the cue button never needs an audio gate.
    */
   playSegment: (startSeconds: number, endSeconds: number) => void;
   /**

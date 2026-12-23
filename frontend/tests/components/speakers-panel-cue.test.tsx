@@ -315,7 +315,8 @@ function instanceText(node: any): string {
     .join('');
 }
 
-function playerProps(overrides: { playRejects?: boolean } = {}) {
+function playerProps(overrides: { playRejects?: boolean; audioPath?: string | null } = {}) {
+  const { playRejects, audioPath = '/meetings/a/audio.mp4' } = overrides;
   return {
     transcripts: [],
     onCopyTranscript: () => {},
@@ -328,10 +329,10 @@ function playerProps(overrides: { playRejects?: boolean } = {}) {
     segments: [{ id: 't1', timestamp: 30, endTime: 37, text: 'first words' }],
     playerOverrides: {
       invokeImpl: async (command: string) =>
-        command === 'get_meeting_audio_path_command' ? '/meetings/a/audio.mp4' : null,
+        command === 'get_meeting_audio_path_command' ? audioPath : null,
       createMediaElement: () => {
         const element = new FakeMediaElement();
-        if (overrides.playRejects) element.playRejects = true;
+        if (playRejects) element.playRejects = true;
         createdElements.push(element);
         return element as any;
       },
@@ -508,6 +509,47 @@ describe('speakers panel cue button (standalone transcript panel)', () => {
     expect(a.props['aria-pressed']).toBe(false);
     expect(b.props['aria-label']).toBe(STOP_LABEL('Speaker 2'));
     expect(b.props['aria-pressed']).toBe(true);
+  });
+
+  test('a cue click without an audio file shows the player panel inline error and the button returns to idle', async () => {
+    // Spec «Условия показа» / story 19 (`.scratch/speaker-voice-preview`):
+    // missing audio is NOT a separate gate — the button stays enabled and the
+    // click takes the same door a regular play attempt takes when the file is
+    // gone: the player panel's single inline error, and the button back in
+    // its idle play state.
+    speakers = [speakerRow()];
+    const { TranscriptPanel } = await loadTranscriptPanel();
+    await act(async () => {
+      renderer = create(
+        <TranscriptPanel {...(playerProps({ audioPath: null }) as any)} />,
+      );
+    });
+    await openSpeakersSheet(renderer!);
+
+    const [button] = cueButton(renderer!, 'speaker_0');
+    expect(button.props.disabled).toBeFalsy();
+
+    await clickButton(button);
+    // The single error UI is the player panel's inline message + retry…
+    const errorPanels = renderer!.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        node.props['data-audio-player-panel'] === 'true' &&
+        instanceText(node).includes(lookup('meetingDetails.player.error')),
+    );
+    expect(errorPanels).toHaveLength(1);
+    // …the cue button is back in its idle play state…
+    const [idle] = cueButton(renderer!, 'speaker_0');
+    expect(idle.props['aria-label']).toBe(PLAY_LABEL('Speaker 1'));
+    expect(idle.props['aria-pressed']).toBe(false);
+    // …no media element was ever created, and the sheet grows no second
+    // error UI of its own.
+    expect(createdElements).toHaveLength(0);
+    const sheetErrors = renderer!.root.findAll(
+      (node) => typeof node.type === 'string' && typeof node.props.className === 'string'
+        && node.props.className.includes('text-destructive'),
+    );
+    expect(sheetErrors).toHaveLength(0);
   });
 
   test('closing the sheet stops the cue and leaves segment mode', async () => {
