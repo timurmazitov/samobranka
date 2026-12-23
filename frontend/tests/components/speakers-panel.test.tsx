@@ -113,12 +113,33 @@ afterAll(() => {
 });
 
 type MeetingSpeaker = import('../../src/types').MeetingSpeaker;
+const { personNameKey } = await import('../../src/lib/person-sort');
 
 let speakers: MeetingSpeaker[] = [];
 /** The whole people directory, as the command returns it (unordered). */
 let directory: string[] = [];
 let directoryError: string | null = null;
 let assignError: string | null = null;
+/**
+ * When set, the assign command stops resolving and its waiters are collected
+ * instead, so a test can observe the panel while a save is genuinely in flight
+ * and decide when it settles.
+ */
+let holdAssignments = false;
+const assignWaiters: Array<{
+  assignments: Array<{ label: string; name: string | null }>;
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+}> = [];
+
+/** Resolves the `index`-th held assignment (the newest by default) and lets
+ * the panel process what its settlement triggers. */
+async function releaseAssignment(index = assignWaiters.length - 1) {
+  const waiter = assignWaiters[index];
+  await act(async () => {
+    waiter.resolve(applyAssignments(waiter.assignments));
+  });
+}
 
 // --- Diarization seams, injected so no Tauri module mocks are needed here ---
 type DiarizationResult = import('../../src/lib/diarization').DiarizationResult;
@@ -167,6 +188,43 @@ const getAvailableModels = mock(async () => {
 });
 const modelClient = { getAvailableModels };
 
+/**
+ * A faithful double of the backend's batch command: applies the assignments to
+ * the stored rows, rejects a person two rows would hold (the resulting-state
+ * check, in the backend's own wording), and answers with the refreshed panel —
+ * the real command's documented contract.
+ */
+function applyAssignments(
+  assignments: Array<{ label: string; name: string | null }>,
+): MeetingSpeaker[] {
+  const desired = new Map(speakers.map((row) => [row.label, row.speaker_name]));
+  for (const assignment of assignments) {
+    desired.set(assignment.label, assignment.name);
+  }
+  const holders = new Map<string, string>();
+  for (const row of speakers) {
+    const name = desired.get(row.label);
+    const folded = name ? personNameKey(name) : '';
+    if (!folded) continue;
+    const owner = holders.get(folded);
+    if (owner !== undefined && owner !== row.label) {
+      const display = /^speaker_(\d+)$/.exec(owner);
+      throw `this person is already assigned to ${
+        display ? `Speaker ${Number(display[1]) + 1}` : owner
+      }`;
+    }
+    holders.set(folded, row.label);
+  }
+  speakers = speakers.map((row) =>
+    desired.has(row.label) ? { ...row, speaker_name: desired.get(row.label) ?? null } : row,
+  );
+  return speakers;
+}
+
+function assignmentBatch(args?: Record<string, unknown>) {
+  return (args?.assignments ?? []) as Array<{ label: string; name: string | null }>;
+}
+
 const invoke = mock(async (command: string, args?: Record<string, unknown>): Promise<unknown> => {
   if (command === 'api_get_meeting_speakers') return speakers;
   if (command === 'api_get_speaker_names') {
@@ -174,8 +232,14 @@ const invoke = mock(async (command: string, args?: Record<string, unknown>): Pro
     return directory;
   }
   if (command === 'api_assign_meeting_speakers') {
+    if (holdAssignments) {
+      const assignments = assignmentBatch(args);
+      return new Promise((resolve, reject) =>
+        assignWaiters.push({ assignments, resolve, reject }),
+      );
+    }
     if (assignError) throw assignError;
-    return speakers;
+    return applyAssignments(assignmentBatch(args));
   }
   throw new Error(`Unexpected command: ${command}`);
 });
@@ -215,6 +279,8 @@ beforeEach(() => {
   sheetOnOpenChange = null;
   assignError = null;
   directoryError = null;
+  holdAssignments = false;
+  assignWaiters.length = 0;
   speakers = [];
   directory = [];
 });
@@ -294,6 +360,17 @@ async function clickButton(instance: any, label: string) {
   await clickIn(instance, label);
 }
 
+/** Clicks one of a row's picker options (never its trigger, which may carry
+ * the same text once the row already shows that name). */
+async function clickOption(instance: ReactTestRenderer, label: string, option: string) {
+  const buttons = speakerRow(instance, label)
+    .findAll((n: any) => n.type === 'button')
+    .slice(1);
+  const button = buttons.find((n: any) => instanceText(n).includes(option));
+  if (!button) throw new Error(`picker option "${option}" not found on ${label}`);
+  await act(async () => button.props.onClick());
+}
+
 async function openPanel(instance: ReactTestRenderer) {
   const button = instance.root.find(
     (n) => n.type === 'button' && n.props.title === 'Speakers'
@@ -305,6 +382,11 @@ function speakerRow(instance: ReactTestRenderer, label: string) {
   return instance.root.find(
     (n) => n.props?.['data-testid'] === `speaker-row-${label}`
   );
+}
+
+/** A row's picker trigger: the first button of the row, showing the current name. */
+function pickerTrigger(instance: ReactTestRenderer, label: string) {
+  return speakerRow(instance, label).findAll((n: any) => n.type === 'button')[0];
 }
 
 async function typeName(instance: ReactTestRenderer, label: string, value: string) {
@@ -323,7 +405,7 @@ function directoryCalls() {
 interface PickerOption {
   /** The option's own label, without the "which speaker holds it" hint. */
   text: string;
-  /** The speaker that holds this name in the draft, when the option is blocked. */
+  /** The speaker that holds this name, when the option is blocked. */
   owner: string | null;
   /** cmdk marks a disabled item aria-disabled and drops its select handler. */
   disabled: boolean;
@@ -391,7 +473,7 @@ test('rows show the Speaker N placeholder, segment count and current name', asyn
   expect(rendered).toContain('Maria');
 });
 
-test('picking an existing directory name then Done sends the assignment', async () => {
+test('picking an existing directory name saves it immediately, without a commit step', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -407,18 +489,24 @@ test('picking an existing directory name then Done sends the assignment', async 
 
   await typeName(instance, 'speaker_0', 'al');
   await clickButton(speakerRow(instance, 'speaker_0'), 'Alex');
-  await clickButton(instance, 'Done');
 
+  // The selection alone is the save: exactly one batch for that row.
   expect(assignCalls()).toEqual([
     [
       'api_assign_meeting_speakers',
       { meetingId: 'meeting-a', assignments: [{ label: 'speaker_0', name: 'Alex' }] },
     ],
   ]);
+  // The value staying in the row's selector is the confirmation — no success toast.
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Alex');
+  expect(notify).not.toHaveBeenCalled();
+  // The transcript behind the panel refreshes so the chips show the new name.
   expect(onRefetchTranscripts).toHaveBeenCalled();
+  // The panel is not a commit dialog: a saved change never closes it.
+  expect(speakerRow(instance, 'speaker_0')).toBeDefined();
 });
 
-test('Done only sends the rows whose draft changed', async () => {
+test('a selection saves only its own row, leaving untouched rows unsent', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -438,7 +526,6 @@ test('Done only sends the rows whose draft changed', async () => {
   const instance = await render();
   await openPanel(instance);
   await clickButton(speakerRow(instance, 'speaker_1'), 'Maria');
-  await clickButton(instance, 'Done');
 
   expect(assignCalls()).toEqual([
     [
@@ -448,7 +535,7 @@ test('Done only sends the rows whose draft changed', async () => {
   ]);
 });
 
-test('typing a new name offers Create and sends that name', async () => {
+test('typing a new name offers Create and saves that name on choice', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -466,7 +553,6 @@ test('typing a new name offers Create and sends that name', async () => {
   expect(text(instance)).toContain('Create „Мария“');
 
   await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Мария“');
-  await clickButton(instance, 'Done');
 
   expect(assignCalls()).toEqual([
     [
@@ -606,7 +692,6 @@ test('an unreadable directory keeps No name and Create, and says so inside the l
 
   // Removing the name still works: a broken read is not a broken panel.
   await clickButton(speakerRow(instance, 'speaker_0'), 'No name');
-  await clickButton(instance, 'Done');
 
   expect(assignCalls()).toEqual([
     [
@@ -627,7 +712,6 @@ test('a broken directory still allows creating a new person from what was typed'
 
   await typeName(instance, 'speaker_0', 'Ghost');
   await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Ghost“');
-  await clickButton(instance, 'Done');
 
   expect(assignCalls()).toEqual([
     [
@@ -649,12 +733,13 @@ test('a saved name is in the list on the next open, because the directory is re-
   await typeName(instance, 'speaker_0', 'Мария');
   await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Мария“');
 
-  // Saving creates the person; a later open must show it without typing.
+  // Saving creates the person; the directory is re-read right after the save,
+  // and a later open shows the new name without typing.
   speakers = [
     { label: 'speaker_0', speaker_name: 'Мария', segment_count: 2, first_start_time: 0 },
   ];
   directory = ['Мария'];
-  await clickButton(instance, 'Done');
+  await act(async () => sheetOnOpenChange?.(false));
   await openPanel(instance);
 
   expect(directoryCalls().length).toBe(3);
@@ -682,9 +767,8 @@ test('a name assigned to another speaker is listed but not selectable, and names
   expect(alex!.disabled).toBeTrue();
   expect(alex!.owner).toBe('Speaker 1');
 
-  // Disabled means disabled: clicking it changes nothing on Done.
+  // Disabled means disabled: clicking it saves nothing.
   await clickButton(speakerRow(instance, 'speaker_1'), 'Alex');
-  await clickButton(instance, 'Done');
   expect(assignCalls()).toHaveLength(0);
 });
 
@@ -708,7 +792,7 @@ test('an unavailable name is visually distinct from an available one', async () 
   expect(String(zoe.className ?? '')).not.toContain('opacity-50');
 });
 
-test('the speaker that owns a name in the draft keeps it selectable', async () => {
+test('the speaker that holds a name keeps it selectable', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -725,7 +809,7 @@ test('the speaker that owns a name in the draft keeps it selectable', async () =
   expect(own!.owner).toBeNull();
 });
 
-test('a name can be handed over between two rows of the draft', async () => {
+test('a name can move between two rows once the first row lets it go', async () => {
   speakers = [
     { label: 'speaker_0', speaker_name: 'Alex', segment_count: 2, first_start_time: 0 },
     { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
@@ -742,24 +826,23 @@ test('a name can be handed over between two rows of the draft', async () => {
 
   expect(blockedFor('speaker_1')).toBeTrue();
 
-  // Ownership follows the draft, not only what was saved: once speaker_0 lets
-  // the name go, speaker_1 may take it. A swap is one batch.
+  // Ownership follows the rows' current names, not only what was loaded: once
+  // speaker_0 moves to Zoe — a save that settles at once — speaker_1 may take
+  // Alex. Under the picker's blocking rule this is two instant saves, the
+  // free-then-assign pair the one-click hand-over (a later ticket) replaces.
   await clickButton(speakerRow(instance, 'speaker_0'), 'Zoe');
   expect(blockedFor('speaker_1')).toBeFalse();
 
   await clickButton(speakerRow(instance, 'speaker_1'), 'Alex');
-  await clickButton(instance, 'Done');
 
   expect(assignCalls()).toEqual([
     [
       'api_assign_meeting_speakers',
-      {
-        meetingId: 'meeting-a',
-        assignments: [
-          { label: 'speaker_0', name: 'Zoe' },
-          { label: 'speaker_1', name: 'Alex' },
-        ],
-      },
+      { meetingId: 'meeting-a', assignments: [{ label: 'speaker_0', name: 'Zoe' }] },
+    ],
+    [
+      'api_assign_meeting_speakers',
+      { meetingId: 'meeting-a', assignments: [{ label: 'speaker_1', name: 'Alex' }] },
     ],
   ]);
 });
@@ -811,7 +894,7 @@ test('occupancy ignores case and surrounding whitespace, including Cyrillic', as
   expect(alex!.disabled).toBeTrue();
 });
 
-test('No name is sent as null', async () => {
+test('No name is sent as null immediately', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -826,7 +909,6 @@ test('No name is sent as null', async () => {
   await openPanel(instance);
 
   await clickButton(speakerRow(instance, 'speaker_0'), 'No name');
-  await clickButton(instance, 'Done');
 
   expect(assignCalls()).toEqual([
     [
@@ -834,9 +916,11 @@ test('No name is sent as null', async () => {
       { meetingId: 'meeting-a', assignments: [{ label: 'speaker_0', name: null }] },
     ],
   ]);
+  // The cleared row shows the placeholder at once — it stays cleared.
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('No name');
 });
 
-test('dismissing the sheet (Escape / outside click) discards the draft', async () => {
+test('closing the sheet keeps the chosen name — there is nothing to discard', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -851,14 +935,18 @@ test('dismissing the sheet (Escape / outside click) discards the draft', async (
 
   await typeName(instance, 'speaker_0', 'Ghost');
   await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Ghost“');
+  expect(assignCalls()).toHaveLength(1);
 
+  // Outside click / Escape after the save settled: the change is stored, so
+  // dismissal loses nothing.
   await act(async () => sheetOnOpenChange?.(false));
 
-  expect(assignCalls()).toHaveLength(0);
-  expect(nodeText(instance.toJSON())).not.toContain('Ghost');
+  // Reopening reloads the panel from the backend: the saved name is still there.
+  await openPanel(instance);
+  expect(text(instance)).toContain('Ghost');
 });
 
-test('Cancel discards the draft without calling the backend', async () => {
+test('a typed query that was never chosen saves nothing and is gone on reopen', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -872,12 +960,11 @@ test('Cancel discards the draft without calling the backend', async () => {
   await openPanel(instance);
 
   await typeName(instance, 'speaker_0', 'Ghost');
-  await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Ghost“');
   await clickButton(instance, 'Cancel');
 
+  // Typing alone is not a decision: no option was chosen, nothing was saved.
   expect(assignCalls()).toHaveLength(0);
 
-  // Reopening reloads the panel from the backend, so the discarded draft is gone.
   await openPanel(instance);
   expect(text(instance)).not.toContain('Ghost');
   expect(text(instance)).toContain('No name');
@@ -1091,7 +1178,8 @@ test('the manual run does not toast: the panel itself answers the action', async
 
 test('a conflict lands on the edited row, not on the speaker number from the message', async () => {
   // The backend says "already assigned to Speaker 1", but the row the user
-  // edited in this batch is the second one. The message must land there.
+  // just edited is the second one. The message must land there, and the
+  // rejected row must roll back to its last saved (empty) name.
   //
   // The conflict is staged by typing a name the directory does not list (so
   // the picker cannot block it beforehand) in a different case than the saved
@@ -1112,23 +1200,34 @@ test('a conflict lands on the edited row, not on the speaker number from the mes
     },
   ];
   directory = [];
-  assignError = 'this person is already assigned to Speaker 1';
 
   const instance = await render();
   await openPanel(instance);
 
   await typeName(instance, 'speaker_1', '  aLeX ');
   await clickButton(speakerRow(instance, 'speaker_1'), 'Create „aLeX“');
-  await clickButton(instance, 'Done');
 
+  expect(assignCalls()).toEqual([
+    [
+      'api_assign_meeting_speakers',
+      { meetingId: 'meeting-a', assignments: [{ label: 'speaker_1', name: 'aLeX' }] },
+    ],
+  ]);
   const edited = instanceText(speakerRow(instance, 'speaker_1'));
   expect(edited).toContain('this person is already assigned to Speaker 1');
+  // The rejected choice is rolled back: the row shows its last saved name.
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('No name');
   expect(instanceText(speakerRow(instance, 'speaker_0'))).not.toContain(
     'already assigned',
   );
+  // The panel stays open so the user can fix the row; nothing refreshed,
+  // because nothing was stored; and no toast competes with the row's message.
+  expect(speakerRow(instance, 'speaker_1')).toBeDefined();
+  expect(onRefetchTranscripts).not.toHaveBeenCalled();
+  expect(notify).not.toHaveBeenCalled();
 });
 
-test('a conflict between two newly typed names lands on the edited row', async () => {
+test('a conflict with a just-saved name lands on the row being edited', async () => {
   speakers = [
     {
       label: 'speaker_0',
@@ -1144,55 +1243,111 @@ test('a conflict between two newly typed names lands on the edited row', async (
     },
   ];
   directory = [];
-  assignError = 'this person is already assigned to Speaker 1';
 
   const instance = await render();
   await openPanel(instance);
 
-  for (const [label, name] of [
-    ['speaker_0', 'Maria'],
-    ['speaker_1', ' maria '],
-  ] as const) {
-    await typeName(instance, label, name);
-      await clickButton(speakerRow(instance, label), `Create „${name.trim()}“`);
-  }
-  await clickButton(instance, 'Done');
+  // The first name saves; the second, folded-equal choice is refused by the
+  // backend's resulting-state check.
+  await typeName(instance, 'speaker_0', 'Maria');
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Create „Maria“');
+  await typeName(instance, 'speaker_1', ' maria ');
+  await clickButton(speakerRow(instance, 'speaker_1'), 'Create „maria“');
 
+  expect(assignCalls()).toHaveLength(2);
   const rendered = text(instance);
   expect(rendered).toContain('this person is already assigned to Speaker 1');
   expect(instanceText(speakerRow(instance, 'speaker_1'))).toContain('already assigned');
+  // Only the refused row rolled back; the first row's saved name stands.
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('No name');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Maria');
+  // The transcript refreshed once — for the save that succeeded.
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(1);
 });
 
-test('a backend conflict keeps the panel open and shows the message on the row', async () => {
+test('a rejected save rolls the row back to its last saved name', async () => {
   speakers = [
     {
       label: 'speaker_0',
-      speaker_name: null,
+      speaker_name: 'Alex',
       segment_count: 2,
       first_start_time: 0,
     },
-    {
-      label: 'speaker_1',
-      speaker_name: null,
-      segment_count: 1,
-      first_start_time: 20,
-    },
   ];
-  directory = ['Alex'];
-  assignError = 'this person is already assigned to Speaker 1';
+  directory = ['Alex', 'Zoe'];
+  assignError = 'database is locked';
 
   const instance = await render();
   await openPanel(instance);
 
-  for (const label of ['speaker_0', 'speaker_1']) {
-    await typeName(instance, label, 'al');
-      await clickButton(speakerRow(instance, label), 'Alex');
-  }
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Zoe');
 
-  await clickButton(instance, 'Done');
+  expect(assignCalls()).toHaveLength(1);
+  // The panel shows a plain sentence for a message naming no row, and the row
+  // keeps the name that is actually stored.
+  expect(text(instance)).toContain('database is locked');
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Alex');
+  expect(onRefetchTranscripts).not.toHaveBeenCalled();
+});
 
-  const rendered = text(instance);
-  expect(rendered).toContain('this person is already assigned to Speaker 1');
-  expect(rendered).toContain('Done');
+test('the pickers wait for an in-flight save and apply later choices in order', async () => {
+  speakers = [
+    { label: 'speaker_0', speaker_name: null, segment_count: 2, first_start_time: 0 },
+    { label: 'speaker_1', speaker_name: null, segment_count: 1, first_start_time: 20 },
+  ];
+  directory = ['Alex', 'Maria'];
+  holdAssignments = true;
+
+  const instance = await render();
+  await openPanel(instance);
+
+  await clickButton(speakerRow(instance, 'speaker_0'), 'Alex');
+  expect(assignCalls()).toHaveLength(1);
+
+  // While that save runs, every name picker is unavailable (spec story 17):
+  // the user cannot race the backend into a half-applied state.
+  expect(pickerTrigger(instance, 'speaker_0').props.disabled).toBeTrue();
+  expect(pickerTrigger(instance, 'speaker_1').props.disabled).toBeTrue();
+
+  // A second choice made now queues — it must not run alongside the first.
+  await clickButton(speakerRow(instance, 'speaker_1'), 'Maria');
+  expect(assignCalls()).toHaveLength(1);
+
+  // The first save settles: only then is the queued one sent, in order.
+  await releaseAssignment(0);
+  expect(assignCalls()).toHaveLength(2);
+  expect(assignCalls()[1][1]).toEqual({
+    meetingId: 'meeting-a',
+    assignments: [{ label: 'speaker_1', name: 'Maria' }],
+  });
+
+  // It settles too; both names now stand and the pickers free again.
+  await releaseAssignment(1);
+  expect(assignCalls()).toHaveLength(2);
+  expect(onRefetchTranscripts).toHaveBeenCalledTimes(2);
+  expect(pickerTrigger(instance, 'speaker_0').props.disabled).toBeFalse();
+  expect(pickerTrigger(instance, 'speaker_1').props.disabled).toBeFalse();
+  expect(instanceText(pickerTrigger(instance, 'speaker_0'))).toContain('Alex');
+  expect(instanceText(pickerTrigger(instance, 'speaker_1'))).toContain('Maria');
+});
+
+test('choosing the name a row already shows saves nothing', async () => {
+  speakers = [
+    {
+      label: 'speaker_0',
+      speaker_name: 'Alex',
+      segment_count: 2,
+      first_start_time: 0,
+    },
+  ];
+  directory = ['Alex'];
+
+  const instance = await render();
+  await openPanel(instance);
+
+  await clickOption(instance, 'speaker_0', 'Alex');
+
+  // Re-confirming the current name is not a change: no save, no refetch.
+  expect(assignCalls()).toHaveLength(0);
   expect(onRefetchTranscripts).not.toHaveBeenCalled();
 });
