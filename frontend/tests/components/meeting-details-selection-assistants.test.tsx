@@ -91,6 +91,7 @@ function applyMocks() {
       setAiSummary: () => {},
       updateMeetingTitle: () => {},
       handleSaveSummary: async () => {},
+      syncAiSummaryToSaved: () => {},
       handleSummaryChange: () => {},
       setIsSummaryDirty: () => {},
     }),

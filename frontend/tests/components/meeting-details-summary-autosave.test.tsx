@@ -33,6 +33,10 @@ let splitViewProps: Record<string, any>;
 // The page's editor ref, handed to the (stubbed) summary panel: each test
 // installs the editor double the page will find when the tab changes.
 const summaryEditorRef: { current: any } = { current: null };
+// Records the hook's convergence call the page makes after a successful
+// pre-switch save (the remounted editor must read the saved content, not the
+// stale mount-time copy).
+const syncSaved = mock(() => {});
 
 function applyMocks() {
   mock.module('sonner', () => ({
@@ -83,6 +87,7 @@ function applyMocks() {
       setAiSummary: () => {},
       updateMeetingTitle: () => {},
       handleSaveSummary: async () => {},
+      syncAiSummaryToSaved: syncSaved,
       handleSummaryChange: () => {},
       setIsSummaryDirty: () => {},
     }),
@@ -151,6 +156,7 @@ beforeEach(() => {
   applyMocks();
   noopNotify.mockClear();
   errorNotify.mockClear();
+  syncSaved.mockClear();
   splitViewProps = undefined as any;
   summaryEditorRef.current = null;
   stored.clear();
@@ -227,6 +233,9 @@ describe('summary autosave on tab switch', () => {
     expect(splitViewProps.activeTab).toBe('transcript');
     // The manual choice is still remembered globally (ticket 02 behavior).
     expect(stored.get(MEETING_DETAILS_ACTIVE_TAB_KEY)).toBe('transcript');
+    // The displayed summary converges on the saved payload, so the editor a
+    // later switch back remounts shows the edits, not the mount-time copy.
+    expect(syncSaved).toHaveBeenCalledTimes(1);
   });
 
   test('leaving the summary tab without unsaved edits switches without saving', async () => {
@@ -240,6 +249,9 @@ describe('summary autosave on tab switch', () => {
 
     expect(saveSummary).not.toHaveBeenCalled();
     expect(splitViewProps.activeTab).toBe('transcript');
+    // The page still asks the hook to converge (the hook no-ops when nothing
+    // was saved — see the hook suite); the displayed content does not move.
+    expect(syncSaved).toHaveBeenCalledTimes(1);
   });
 
   test('entering the summary tab never calls the editor save', async () => {
@@ -270,6 +282,8 @@ describe('summary autosave on tab switch', () => {
     // No switch: the editor stays mounted with its edits intact.
     expect(splitViewProps.activeTab).toBe('summary');
     expect(errorNotify).toHaveBeenCalledTimes(1);
+    // Nothing persisted: the displayed summary must not move.
+    expect(syncSaved).not.toHaveBeenCalled();
   });
 
   test('the tab choice is persisted only after the pre-switch save succeeds', async () => {

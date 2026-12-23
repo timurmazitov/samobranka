@@ -349,16 +349,26 @@ export default function PageContent({
   // go through the editor's own save first and the switch applies only after
   // the save settles — no save-vs-unmount race. A failed save keeps the
   // editor mounted with its edits intact and reports the error instead of
-  // switching. Returns whether the switch happened, so the tab strip can
-  // persist the manual choice only for a switch the user actually reached.
+  // switching. After a save, the hook's `syncAiSummaryToSaved` converges the
+  // displayed summary on the saved payload, so switching back to the summary
+  // tab remounts the editor from the database truth, not from the stale
+  // content the meeting was opened with. Returns whether the switch happened,
+  // so the tab strip can persist the manual choice only for a switch the
+  // user actually reached.
+  const syncAiSummaryToSaved = meetingData.syncAiSummaryToSaved;
   const requestTabChange = useCallback(async (tab: MeetingDetailsTab): Promise<boolean> => {
     if (activeTab === 'summary' && tab !== 'summary') {
       const saved = await saveSummaryEditorIfDirty(meetingData.blockNoteSummaryRef.current);
       if (!saved) return false;
+      // The editor is about to unmount with the save persisted: point the
+      // displayed summary at the saved payload so the next switch back
+      // remounts the editor from the database truth instead of the
+      // content the meeting was opened with. A no-op when nothing saved.
+      syncAiSummaryToSaved();
     }
     setActiveTab(tab);
     return true;
-  }, [activeTab, meetingData.blockNoteSummaryRef]);
+  }, [activeTab, meetingData.blockNoteSummaryRef, syncAiSummaryToSaved]);
 
   // Navigation follows the active match across the split view: a summary
   // match reveals the summary tab, a transcript match the transcript tab.

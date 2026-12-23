@@ -21,6 +21,24 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
   // Ref for BlockNoteSummaryView
   const blockNoteSummaryRef = useRef<BlockNoteSummaryViewRef>(null);
 
+  // The last payload an editor save persisted for THIS meeting, together with
+  // the displayed summary at the moment of that save, so the page can converge
+  // the display on the saved truth when it leaves the summary tab (see
+  // `syncAiSummaryToSaved`). The blur autosave keeps the editor mounted and
+  // must NOT re-sync — pushing the freshly-saved markdown back through
+  // `aiSummary` would re-run the mounted markdown editor's parse effect on
+  // content it already shows. The captured display makes the sync a no-op when
+  // something else replaced the summary between the save and the switch (a
+  // regeneration completing through `setAiSummary`), so a stale payload is
+  // never replayed over fresher content.
+  const lastSavedSummaryRef = useRef<{
+    payload: MeetingSummary;
+    displayAtSave: MeetingSummary | null;
+  } | null>(null);
+  // The summary this render displays, read at save time as the sync baseline.
+  const displayedSummaryRef = useRef<MeetingSummary | null>(aiSummary);
+  displayedSummaryRef.current = aiSummary;
+
   // Sidebar context
   const { setCurrentMeeting, setMeetings, meetings: sidebarMeetings } = useSidebar();
 
@@ -28,6 +46,10 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
   useEffect(() => {
     console.log('[useMeetingData] Syncing summary data from prop:', summaryData ? 'present' : 'null');
     setAiSummary(summaryData);
+    // A fresh summaryData from the route (a meeting switch's `api_get_summary`
+    // reload, or a regeneration restore) is the new database truth, so the
+    // stale last-saved payload must not be replayed over it.
+    lastSavedSummaryRef.current = null;
   }, [summaryData]); // Only trigger when parent prop changes, not when aiSummary changes
 
   // Sync meetingTitle state when the meeting data carries a different title
@@ -60,7 +82,30 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
       meetingId: meeting.id,
       summary: formattedSummary,
     });
+    // The save persisted `formattedSummary` as this meeting's stored summary.
+    // Remember it (with the display it replaced) so leaving the summary tab
+    // can point the displayed summary at the saved content; a tab switch
+    // remounts the editor from `aiSummary` and would otherwise rebuild from
+    // the pre-edit content the meeting was opened with (the bug a meeting
+    // switch hides via its route reload).
+    lastSavedSummaryRef.current = {
+      payload: formattedSummary,
+      displayAtSave: displayedSummaryRef.current,
+    };
   }, [meeting.id, meetingTitle]);
+
+  // Converge the displayed summary on the payload the last editor save wrote.
+  // The page calls this on the save-guarded tab switch only, right after the
+  // save settles and as the summary tab unmounts — so the editor it remounts
+  // on the next switch reads the saved edits, not the stale mount-time copy.
+  // A no-op when no editor save has run, and when the display already moved
+  // past what that save replaced (a regeneration completing in between), so a
+  // stale payload never overrides fresher content.
+  const syncAiSummaryToSaved = useCallback(() => {
+    const saved = lastSavedSummaryRef.current;
+    if (!saved) return;
+    setAiSummary(prev => (prev === saved.displayAtSave ? saved.payload : prev));
+  }, []);
 
   // Update meeting title from external source (e.g., AI summary)
   const updateMeetingTitle = useCallback((newTitle: string) => {
@@ -88,6 +133,7 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
     // Handlers
     handleSummaryChange,
     handleSaveSummary,
+    syncAiSummaryToSaved,
     updateMeetingTitle,
   };
 }
