@@ -1,6 +1,6 @@
 # 02. Хук плеера: воспроизведение отрезка `[start, end)`
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Spec: `.scratch/speaker-voice-preview/spec.md` (разделы «Implementation Decisions» — «Механизм воспроизведения» и «Сброс границы отрезка», «Testing Decisions»).
@@ -48,3 +48,10 @@ Research notes: `/tmp/opencode/speaker-voice-preview-notes/` (см. `player-hook
 - отрезок недоступен/не запускается, когда плеер не активен.
 
 Моки `invoke` и медиа-элемента — по образцу существующих тестов хука плеера.
+
+## Comments
+
+- Реализовано и смержено в `integration/speaker-voice-preview`: `d74be0e` + merge `a3fc830`. Хук `frontend/src/hooks/useMeetingAudioPlayer.ts` расширяется двумя членами `MeetingAudioPlayerState`: `playSegment(startSeconds, endSeconds)` (пауза текущего воспроизведения, прижатый seek на `start`, форс `element.playbackRate = 1` на время отрезка без модификации `playbackRateStore`, авто-пауза на `end` по тикам `timeupdate`, повторный вызов переключает окно за один шаг, no-op без элемента/`hasAudio`) и `stopSegment()` (пауза + выход из режима отрезка). Граница живёт в ref и снимается обычными `play`/`toggle`/`seek`/`seekBy`/`seekTo`, сменой встречи/retry и unmount; follow-тик (`subscribeTime`/`subscribeActivity`) не изменён. Тикет 03 вызывает `playSegment`/`stopSegment` и читает `hasAudio`.
+- Тесты (TDD red→green): `bun test tests/hooks/meeting-audio-player.test.tsx` → 40 pass (30 прежних + 10 новых), player-набор целиком → 97 pass / 0 fail. Zero `mock.module`, `FakeMediaElement`.
+- Осознанное ужесточение сверх списка тикета: эффект синхронизации скорости приглушён, пока отрезок активен, — внешний `setPlaybackRate` не может отменить форс 1x внутри кустика (в стор всё равно пишется, восстановится при обычном play).
+- Не проверено в реальном Tauri-приложении (чистый JS-шов, нативный путь не затронут). Известный предсуществующий шум: `tsc --noEmit` даёт 2 ошибки в `tests/lib/stage-*-native.test.ts` — они были на ветке до мержа (коммит `7c9acf1`), мержем не затронуты.
