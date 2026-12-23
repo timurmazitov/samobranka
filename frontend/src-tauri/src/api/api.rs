@@ -218,6 +218,13 @@ pub struct MeetingSpeaker {
     pub segment_count: i64,
     /// `null` when every segment of the label lacks a start time.
     pub first_start_time: Option<f64>,
+    /// Cue-window start for the voice preview, seconds from recording start.
+    /// `preview_start`/`preview_end` are filled together or both `null` — the
+    /// label has no timed segment to build a speaker turn from.
+    pub preview_start: Option<f64>,
+    /// Cue-window end, never more than ten seconds after the start. The
+    /// selection rule lives in `SpeakersRepository::meeting_speakers`.
+    pub preview_end: Option<f64>,
 }
 
 /// One item of the batch assignment sent by the panel's Done button.
@@ -1892,6 +1899,8 @@ mod speaker_panel_contract_tests {
             speaker_name: None,
             segment_count: 3,
             first_start_time: Some(12.5),
+            preview_start: None,
+            preview_end: None,
         };
 
         let json = serde_json::to_value(row).unwrap();
@@ -1916,12 +1925,41 @@ mod speaker_panel_contract_tests {
             speaker_name: Some("Alex".into()),
             segment_count: 1,
             first_start_time: None,
+            preview_start: None,
+            preview_end: None,
         };
 
         let json = serde_json::to_value(row).unwrap();
 
         assert_eq!(json["speaker_name"], "Alex");
         assert!(json["first_start_time"].is_null());
+    }
+
+    #[test]
+    fn a_cue_window_serializes_its_pair_and_no_window_serializes_both_null() {
+        let row = MeetingSpeaker {
+            label: "speaker_2".into(),
+            speaker_name: None,
+            segment_count: 4,
+            first_start_time: Some(2.0),
+            preview_start: Some(30.0),
+            preview_end: Some(37.0),
+        };
+
+        let json = serde_json::to_value(&row).unwrap();
+        assert_eq!(json["preview_start"], 30.0);
+        assert_eq!(json["preview_end"], 37.0);
+
+        let without = MeetingSpeaker {
+            preview_start: None,
+            preview_end: None,
+            ..row
+        };
+        let json = serde_json::to_value(without).unwrap();
+        assert!(
+            json["preview_start"].is_null() && json["preview_end"].is_null(),
+            "no window is a null pair, like the other nullable panel fields"
+        );
     }
 
     #[test]

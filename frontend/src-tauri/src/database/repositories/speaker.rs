@@ -15,6 +15,13 @@ use crate::api::{MeetingSpeaker, SpeakerAssignment};
 /// Maximum number of characters allowed in a person's name, after trimming.
 const MAX_NAME_CHARS: usize = 100;
 
+/// Cue-window (speaker-turn) selection constants, in seconds from recording
+/// start. The only tuning points for the speaker voice preview; there are no
+/// product switches for them.
+const CUE_MIN_SECONDS: f64 = 5.0;
+const CUE_MAX_SECONDS: f64 = 10.0;
+const CUE_GAP_SECONDS: f64 = 0.5;
+
 /// Errors of the speaker-name commands. `Display` messages are user-facing and
 /// written in English, like the rest of the UI strings.
 #[derive(Debug)]
@@ -60,7 +67,9 @@ impl From<SqlxError> for SpeakerError {
 }
 
 /// One row of the meeting's speaker list: a diarization label, the optionally
-/// assigned person, and how often the label occurs in the transcripts.
+/// assigned person, how often the label occurs in the transcripts, and the
+/// cue window for the voice preview (`preview_start`/`preview_end`, seconds
+/// from recording start, filled together or both `None`).
 #[derive(Debug, Clone, FromRow)]
 pub struct MeetingSpeakerSummary {
     pub label: String,
@@ -68,6 +77,8 @@ pub struct MeetingSpeakerSummary {
     pub speaker_id: Option<String>,
     pub segment_count: i64,
     pub first_start_time: Option<f64>,
+    pub preview_start: Option<f64>,
+    pub preview_end: Option<f64>,
 }
 
 /// Only diarization labels of the form `speaker_N` are speakers. Legacy
@@ -204,29 +215,89 @@ pub async fn reconcile_meeting_speaker_assignments(
 pub struct SpeakersRepository;
 
 impl SpeakersRepository {
-    /// Lists the speakers of one meeting with their assignments and segment
-    /// counts. The list is derived from `DISTINCT speaker` over `transcripts`,
-    /// so it can never drift from the labels actually present.
+    /// Lists the speakers of one meeting with their assignments, segment
+    /// counts, and cue windows. The list is derived from `DISTINCT speaker`
+    /// over `transcripts`, so it can never drift from the labels actually
+    /// present.
     pub async fn list_meeting_speakers(
         pool: &SqlitePool,
         meeting_id: &str,
     ) -> Result<Vec<MeetingSpeakerSummary>, sqlx::Error> {
+        // One statement: the panel aggregate plus the cue window per label.
+        // The CTEs build each label's speaker turns (gaps-and-islands over
+        // its timed segments: sorted by start, glued while the gap from the
+        // running end to the next start is within the threshold), rank them
+        // by the selection rule, and keep the winner per label: longest turn
+        // among those of at least the minimum length, otherwise the longest
+        // turn at all, ties going to the earliest. The winner is capped to
+        // the maximum length from its own start. Segments missing either
+        // timecode never enter a turn, so a label without timed segments
+        // joins nothing and gets a null pair.
         let rows = sqlx::query_as::<_, MeetingSpeakerSummary>(
-            "SELECT t.speaker AS label,
+            "WITH timed AS (
+                 SELECT speaker AS label, audio_start_time AS start, audio_end_time AS end
+                 FROM transcripts
+                 WHERE meeting_id = ? AND speaker IS NOT NULL
+                   AND audio_start_time IS NOT NULL AND audio_end_time IS NOT NULL
+             ),
+             flagged AS (
+                 SELECT label, start, end,
+                        CASE WHEN start - MAX(end) OVER (
+                                 PARTITION BY label ORDER BY start, end
+                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                             ) > ?
+                             THEN 1 ELSE 0 END AS starts_turn
+                 FROM timed
+             ),
+             turns AS (
+                 SELECT label, MIN(start) AS turn_start, MAX(end) AS turn_end
+                 FROM (
+                     SELECT label, start, end,
+                            SUM(starts_turn) OVER (
+                                PARTITION BY label ORDER BY start, end
+                            ) AS turn_id
+                     FROM flagged
+                 )
+                 GROUP BY label, turn_id
+             ),
+             best AS (
+                 SELECT label,
+                        turn_start AS preview_start,
+                        MIN(turn_end, turn_start + ?) AS preview_end
+                 FROM (
+                     SELECT label, turn_start, turn_end,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY label
+                                ORDER BY (turn_end - turn_start >= ?) DESC,
+                                         (turn_end - turn_start) DESC,
+                                         turn_start ASC
+                            ) AS rank
+                     FROM turns
+                 )
+                 WHERE rank = 1
+             )
+             SELECT t.speaker AS label,
                     s.name AS speaker_name,
                     s.id AS speaker_id,
                     COUNT(*) AS segment_count,
-                    MIN(t.audio_start_time) AS first_start_time
+                    MIN(t.audio_start_time) AS first_start_time,
+                    b.preview_start AS preview_start,
+                    b.preview_end AS preview_end
              FROM transcripts t
              LEFT JOIN meeting_speakers ms
                     ON ms.meeting_id = t.meeting_id AND ms.label = t.speaker
              LEFT JOIN speakers s ON s.id = ms.speaker_id
+             LEFT JOIN best b ON b.label = t.speaker
              WHERE t.meeting_id = ? AND t.speaker IS NOT NULL
              GROUP BY t.speaker, s.name, s.id
              ORDER BY MIN(t.audio_start_time) IS NULL,
                       MIN(t.audio_start_time) ASC,
                       CAST(substr(t.speaker, 9) AS INTEGER) ASC",
         )
+        .bind(meeting_id)
+        .bind(CUE_GAP_SECONDS)
+        .bind(CUE_MAX_SECONDS)
+        .bind(CUE_MIN_SECONDS)
         .bind(meeting_id)
         .fetch_all(pool)
         .await?;
@@ -261,7 +332,9 @@ impl SpeakersRepository {
 
     /// The whole speaker panel of one meeting: one row per label. The name
     /// directory is a separate command, so the panel never guesses which names
-    /// matter.
+    /// matter. Cue windows come from the same statement as the panel rows;
+    /// see [`SpeakersRepository::list_meeting_speakers`] for the speaker-turn
+    /// selection rule behind `preview_start`/`preview_end`.
     pub async fn meeting_speakers(
         pool: &SqlitePool,
         meeting_id: &str,
@@ -275,6 +348,8 @@ impl SpeakersRepository {
                 speaker_name: row.speaker_name,
                 segment_count: row.segment_count,
                 first_start_time: row.first_start_time,
+                preview_start: row.preview_start,
+                preview_end: row.preview_end,
             })
             .collect())
     }
@@ -624,6 +699,34 @@ mod tests {
         .unwrap();
     }
 
+    /// A segment with both timecodes, the shape the cue-window selection
+    /// stitches speaker turns from. The plain `insert_transcript` fixture has
+    /// no end time and therefore never joins a turn.
+    async fn insert_timed_segment(
+        pool: &SqlitePool,
+        id: &str,
+        meeting_id: &str,
+        speaker: &str,
+        start: f64,
+        end: f64,
+    ) {
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, speaker,
+                                      audio_start_time, audio_end_time)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(meeting_id)
+        .bind("Text")
+        .bind("2024-01-01T00:00:00Z")
+        .bind(speaker)
+        .bind(start)
+        .bind(end)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     /// Inserts one row of the people directory. Its only job is to be a name
     /// `directory_names` returns; no meeting binds it.
     async fn insert_person(pool: &SqlitePool, id: &str, name: &str) {
@@ -759,6 +862,155 @@ mod tests {
             labels,
             ["speaker_2", "speaker_10", "speaker_1", "speaker_0"],
             "time first, then numeric label, with missing times last"
+        );
+    }
+
+    #[tokio::test]
+    async fn adjacent_segments_within_half_a_second_form_one_cue_window() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        // A 6 s speaker turn glued over a 0.5 s gap (the threshold is
+        // inclusive), then split by a 0.6 s hole.
+        insert_timed_segment(&pool, "t-0", "meeting-1", "speaker_0", 1.0, 4.0).await;
+        insert_timed_segment(&pool, "t-1", "meeting-1", "speaker_0", 4.5, 7.0).await;
+        insert_timed_segment(&pool, "t-2", "meeting-1", "speaker_0", 7.6, 20.0).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        assert_eq!(panel.len(), 1);
+        // Both turns are ≥ 5 s, so the longer (7.6..20) wins; it also pins
+        // that the 0.5 s gap glued while the 0.6 s gap split.
+        assert_eq!(panel[0].preview_start, Some(7.6));
+        assert_eq!(panel[0].preview_end, Some(17.6));
+    }
+
+    #[tokio::test]
+    async fn the_longest_turn_of_at_least_five_seconds_wins_even_when_it_starts_later() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        // 8 s, glued from 5 + 2.5 with a 0.5 s gap.
+        insert_timed_segment(&pool, "t-0", "meeting-1", "speaker_0", 0.0, 5.0).await;
+        insert_timed_segment(&pool, "t-1", "meeting-1", "speaker_0", 5.5, 8.0).await;
+        // 6 s, the later turn.
+        insert_timed_segment(&pool, "t-2", "meeting-1", "speaker_0", 20.0, 26.0).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        assert_eq!(panel[0].preview_start, Some(0.0));
+        assert_eq!(panel[0].preview_end, Some(8.0));
+    }
+
+    #[tokio::test]
+    async fn with_no_turn_of_five_seconds_the_longest_turn_is_the_fallback() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        // Two turns under 5 s, the later one longer.
+        insert_timed_segment(&pool, "t-0", "meeting-1", "speaker_0", 0.0, 2.0).await;
+        insert_timed_segment(&pool, "t-1", "meeting-1", "speaker_0", 10.0, 13.5).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        assert_eq!(panel[0].preview_start, Some(10.0));
+        assert_eq!(panel[0].preview_end, Some(13.5));
+    }
+
+    #[tokio::test]
+    async fn a_cue_window_is_cut_to_ten_seconds_from_its_start() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        // One glued 25 s turn: 0..12 and 12.4..25.
+        insert_timed_segment(&pool, "t-0", "meeting-1", "speaker_0", 0.0, 12.0).await;
+        insert_timed_segment(&pool, "t-1", "meeting-1", "speaker_0", 12.4, 25.0).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        assert_eq!(panel[0].preview_start, Some(0.0));
+        assert_eq!(panel[0].preview_end, Some(10.0));
+    }
+
+    #[tokio::test]
+    async fn segments_without_timecodes_never_enter_a_cue_window() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        // A glued 7 s turn plus a start-less segment inside its span. The
+        // segment without a timecode must not move the window's start.
+        insert_timed_segment(&pool, "t-0", "meeting-1", "speaker_0", 30.0, 34.0).await;
+        insert_timed_segment(&pool, "t-1", "meeting-1", "speaker_0", 34.3, 37.0).await;
+        insert_transcript(&pool, "t-2", "meeting-1", Some("speaker_0"), None).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        assert_eq!(panel[0].segment_count, 3, "the count keeps counting all rows");
+        assert_eq!(panel[0].preview_start, Some(30.0));
+        assert_eq!(panel[0].preview_end, Some(37.0));
+    }
+
+    #[tokio::test]
+    async fn a_speaker_without_timed_segments_gets_a_null_preview_pair() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        // The plain fixture has a start but no end: no timecode pair, no turn.
+        insert_transcript(&pool, "t-0", "meeting-1", Some("speaker_0"), Some(1.0)).await;
+        insert_transcript(&pool, "t-1", "meeting-1", Some("speaker_0"), None).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        assert_eq!(panel.len(), 1, "the speaker still appears in the panel");
+        assert_eq!(panel[0].first_start_time, Some(1.0));
+        assert_eq!(panel[0].preview_start, None);
+        assert_eq!(panel[0].preview_end, None);
+    }
+
+    #[tokio::test]
+    async fn preview_pairs_and_panel_row_order_survive_mixed_labels() {
+        let pool = migrated_pool().await;
+        insert_meeting(&pool, "meeting-1").await;
+        insert_timed_segment(&pool, "t-0", "meeting-1", "speaker_2", 10.0, 16.0).await;
+        insert_timed_segment(&pool, "t-1", "meeting-1", "speaker_10", 1.0, 8.0).await;
+        insert_timed_segment(&pool, "t-2", "meeting-1", "speaker_1", 3.0, 4.0).await;
+        // Audio-source and malformed labels stay filtered; each real speaker
+        // carries its own window in the unchanged row order.
+        insert_timed_segment(&pool, "t-3", "meeting-1", "mic", 10.0, 16.0).await;
+        insert_timed_segment(&pool, "t-4", "meeting-1", "system", 10.0, 16.0).await;
+        insert_timed_segment(&pool, "t-5", "meeting-1", "Alex", 10.0, 16.0).await;
+        insert_timed_segment(&pool, "t-6", "meeting-1", "speaker_", 10.0, 16.0).await;
+        insert_timed_segment(&pool, "t-7", "meeting-1", "speaker_x", 10.0, 16.0).await;
+
+        let panel = SpeakersRepository::meeting_speakers(&pool, "meeting-1")
+            .await
+            .unwrap();
+
+        let rows: Vec<(&str, Option<f64>, Option<f64>, Option<f64>)> = panel
+            .iter()
+            .map(|speaker| {
+                (
+                    speaker.label.as_str(),
+                    speaker.first_start_time,
+                    speaker.preview_start,
+                    speaker.preview_end,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("speaker_10", Some(1.0), Some(1.0), Some(8.0)),
+                ("speaker_1", Some(3.0), Some(3.0), Some(4.0)),
+                ("speaker_2", Some(10.0), Some(10.0), Some(16.0)),
+            ],
+            "panel order stays first-start-then-label and each row carries its own window"
         );
     }
 
