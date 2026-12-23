@@ -1,6 +1,6 @@
 # 01. Rust: выбор окна кустика в репозитории спикеров
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: —
 
 Spec: `.scratch/speaker-voice-preview/spec.md` (разделы «Solution», «Implementation Decisions», «Testing Decisions»).
@@ -39,3 +39,10 @@ Research notes: `/tmp/opencode/speaker-voice-preview-notes/` (см. `INDEX.md`, 
 - сегменты без таймкодов → пара `null`;
 - нет сегментов у спикера → `null`;
 - фильтр меток `speaker_N` и порядок строк панели сохранены.
+
+## Comments
+
+- Реализовано и смержено в `integration/speaker-voice-preview`: `31866f3` + merge `987da4f`. Выбор окна целиком в `SpeakersRepository::list_meeting_speakers` (`frontend/src-tauri/src/database/repositories/speaker.rs`) одним SQL: WITH-клауз gaps-and-islands строит повороты спикера по лейблам (склейка при дыре ≤ `CUE_GAP_SECONDS` через running-max окно), `ROW_NUMBER` ранжирует (сначала ≥`CUE_MIN_SECONDS`, затем самый длинный, тай-брейк по началу), победитель усекается `MIN(turn_end, turn_start + CUE_MAX_SECONDS)`, LEFT JOIN по лейблу — спикеры без полнотаймкодных сегментов дают `(null, null)`. Константы 5.0/10.0/0.5 в начале модуля; Rust-фильтр `is_speaker_label` и ORDER BY панели не тронуты; поля прокинуты через `MeetingSpeakerSummary` → DTO `MeetingSpeaker` в `api.rs` (plain nulls, как `speaker_name`).
+- Тесты (TDD red→green): `cargo test --lib` → 850 passed / 0 failed / 7 ignored. Новая фикстура `insert_timed_segment` (start+end); 6 тестов в `speaker.rs` (склейка ≤0.5 / разрыв 0.6, самый длинный ≥5, fallback, обрезка 10, null-пара без таймкодов, регресс фильтра/порядка) + 1 serde-тест пары в `api.rs`.
+- Отклонение: разрыв «больше 0.5» проверяется на 0.6, а не 0.51 — `7.51 + 10.0` непредставим точно в f64 (хрупкая ассерция обрезки); граница склейки 0.5 с включительно закреплена точно.
+- Не проверено в реальном Tauri-приложении (чистая выборка БД, нативный путь не затронут).
