@@ -19,7 +19,6 @@ use tauri::{AppHandle, Emitter, Runtime};
 
 use super::audio_cpp_diarizer::{AudioCppDiarizer, DiarizationBackendReport, DiarizerLoadError};
 use super::diarization::{attribute_segments_to_speakers, SpeakerTurnInterval};
-use super::engine::saved_transcribe_cpp_compute_mode;
 use crate::audio_cpp_engine::backend::backend_for_saved_mode;
 use crate::audio_cpp_engine::catalog::{ModelInfo, ModelStatus, ModelTask};
 use crate::audio_cpp_engine::engine::SAMPLE_RATE;
@@ -560,7 +559,7 @@ async fn run_diarization<R: Runtime>(
     // The shared compute mode («режим вычислений») is read at the start of
     // every pass: the engine, model and session live exactly one pass, so a
     // settings change applies from the next pass with no invalidation code.
-    let backend = backend_for_saved_mode(saved_transcribe_cpp_compute_mode(app).await);
+    let backend = backend_for_saved_mode(crate::startup::saved_compute_mode(app));
 
     emit_pass_progress(app, meeting_id, DiarizationPhase::ModelLoadStarted);
     let diarizer = tokio::task::spawn_blocking(move || {

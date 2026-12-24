@@ -199,25 +199,36 @@ impl SettingsRepository {
         }))
     }
 
+    /// Shared half of both transcript-config saves: validate the provider and
+    /// apply the save-time soft migration. A removed provider is stored as
+    /// the normalized transcribe.cpp default, so nothing new can land in the
+    /// table naming an engine that no longer exists. An unknown provider is a
+    /// caller error.
+    fn normalized_transcript_save_pair(
+        provider: &str,
+        model: &str,
+    ) -> std::result::Result<(String, String), sqlx::Error> {
+        if REMOVED_TRANSCRIPT_PROVIDERS.contains(&provider) {
+            Ok(normalize_transcript_provider(
+                provider.to_string(),
+                model.to_string(),
+            ))
+        } else if VALID_TRANSCRIPT_PROVIDERS.contains(&provider) {
+            Ok((provider.to_string(), model.to_string()))
+        } else {
+            Err(sqlx::Error::Configuration(
+                format!("Invalid provider: {}", provider).into(),
+            ))
+        }
+    }
+
     pub async fn save_transcript_config(
         pool: &SqlitePool,
         provider: &str,
         model: &str,
         transcribe_backend: &str,
     ) -> std::result::Result<(), sqlx::Error> {
-        // Save-time half of the soft migration: a removed provider is stored
-        // as the normalized transcribe.cpp default, so nothing new can land
-        // in the table naming an engine that no longer exists. An unknown
-        // provider is a caller error.
-        let (provider, model) = if REMOVED_TRANSCRIPT_PROVIDERS.contains(&provider) {
-            normalize_transcript_provider(provider.to_string(), model.to_string())
-        } else if VALID_TRANSCRIPT_PROVIDERS.contains(&provider) {
-            (provider.to_string(), model.to_string())
-        } else {
-            return Err(sqlx::Error::Configuration(
-                format!("Invalid provider: {}", provider).into(),
-            ));
-        };
+        let (provider, model) = Self::normalized_transcript_save_pair(provider, model)?;
         sqlx::query(
             r#"
             INSERT INTO transcript_settings (id, provider, model, transcribeBackend)
@@ -231,6 +242,36 @@ impl SettingsRepository {
         .bind(provider)
         .bind(model)
         .bind(transcribe_backend)
+        .execute(pool)
+        .await?;
+
+        Ok(())
+    }
+
+    /// Saves the provider/model pair without touching the legacy
+    /// `transcribeBackend` column — the transcript-config save path after the
+    /// compute mode («режим вычислений») moved to `preferences.json` (app
+    /// launch settings spec: the save command «больше не принимает и не
+    /// сохраняет режим», and the stored legacy value must survive saves
+    /// unchanged). On a fresh row the column keeps its schema default
+    /// (`NOT NULL DEFAULT 'auto'`); no migration removes it (Out of Scope).
+    pub async fn save_transcript_config_preserving_backend(
+        pool: &SqlitePool,
+        provider: &str,
+        model: &str,
+    ) -> std::result::Result<(), sqlx::Error> {
+        let (provider, model) = Self::normalized_transcript_save_pair(provider, model)?;
+        sqlx::query(
+            r#"
+            INSERT INTO transcript_settings (id, provider, model)
+            VALUES ('1', $1, $2)
+            ON CONFLICT(id) DO UPDATE SET
+                provider = excluded.provider,
+                model = excluded.model
+            "#,
+        )
+        .bind(provider)
+        .bind(model)
         .execute(pool)
         .await?;
 
@@ -546,6 +587,55 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(row.0, "auto");
+    }
+
+    #[tokio::test]
+    async fn the_preserving_save_never_touches_the_legacy_backend_column() {
+        // App launch settings ticket 04: the transcript-config save command
+        // no longer accepts or stores a mode, so its repository variant must
+        // leave `transcribeBackend` exactly as stored. A fresh row lands on
+        // the schema default; an existing value survives every later save.
+        let pool = test_pool().await;
+        SettingsRepository::save_transcript_config_preserving_backend(
+            &pool,
+            "transcribeCpp",
+            "parakeet-ultra-Q8_0",
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved_backend(&pool).await.as_deref(), Some("auto"));
+
+        // Seed a legacy value through the full save, then update provider
+        // and model through the preserving save: the mode bytes are frozen.
+        SettingsRepository::save_transcript_config(&pool, "transcribeCpp", "m", "vulkan")
+            .await
+            .unwrap();
+        SettingsRepository::save_transcript_config_preserving_backend(
+            &pool,
+            "transcribeCpp",
+            "gigaam-v3-ctc-Q8_0",
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved_backend(&pool).await.as_deref(), Some("vulkan"));
+        assert_eq!(
+            saved_provider(&pool).await,
+            (
+                "transcribeCpp".to_string(),
+                "gigaam-v3-ctc-Q8_0".to_string()
+            ),
+            "provider and model still update while the retired column stands still"
+        );
+
+        // Same validation as the full save: an unknown provider is a caller error.
+        let err = SettingsRepository::save_transcript_config_preserving_backend(
+            &pool,
+            "not-a-provider",
+            "m",
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, sqlx::Error::Configuration(_)));
     }
 
     #[tokio::test]

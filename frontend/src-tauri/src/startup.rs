@@ -23,8 +23,8 @@ pub const SHOW_WINDOW_ON_START_KEY: &str = "show_window_on_start";
 
 /// The key the frontend writes the compute mode («режим вычислений») to —
 /// must match `frontend/src/lib/app-launch.ts` (`COMPUTE_MODE_KEY`). The
-/// shared reader used by transcription, diarization and BuiltInAI summary
-/// (`saved_transcribe_cpp_compute_mode`) resolves the mode from this key;
+/// shared reader [`saved_compute_mode`] resolves the mode for
+/// transcription, diarization and BuiltInAI summary from this key;
 /// the old `transcribeBackend` transcript-config column is no longer the
 /// source of truth (app launch settings ticket 04, no migration).
 pub const COMPUTE_MODE_KEY: &str = "compute_mode";
@@ -39,6 +39,24 @@ pub fn stored_show_window_on_start(raw: Option<Value>) -> bool {
     raw.and_then(|v| v.as_bool()).unwrap_or(true)
 }
 
+/// The raw value the frontend's launch bridge stored under `key` in
+/// [`PREFERENCES_STORE_FILE`], or `None` when the store cannot be opened (the
+/// failure is logged; the caller falls back to its factory default) or the
+/// key is absent. Shared by the launch-preference readers: an unreadable
+/// store behaves exactly like a missing key, so a startup probe never fails
+/// over a preferences read (same contract as `theme::apply_startup_theme`).
+fn read_preference_raw<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<Value> {
+    use tauri_plugin_store::StoreExt;
+
+    match app.store(PREFERENCES_STORE_FILE) {
+        Ok(store) => store.get(key),
+        Err(e) => {
+            log::warn!("startup: failed to open {PREFERENCES_STORE_FILE} for {key}: {e}");
+            None
+        }
+    }
+}
+
 /// Reads `show_window_on_start` from `preferences.json` and hides the main
 /// window when the stored choice is exactly `false`, before the window's
 /// first paint. Called from `setup()` next to the theme/language
@@ -48,17 +66,7 @@ pub fn stored_show_window_on_start(raw: Option<Value>) -> bool {
 /// shows as before; startup must never fail over a launch-preference probe.
 /// An absent window is only a warning (same contract as `apply_startup_theme`).
 pub fn apply_startup_window_visibility<R: Runtime>(app: &AppHandle<R>) {
-    use tauri_plugin_store::StoreExt;
-
-    let show = match app.store(PREFERENCES_STORE_FILE) {
-        Ok(store) => stored_show_window_on_start(store.get(SHOW_WINDOW_ON_START_KEY)),
-        Err(e) => {
-            log::warn!(
-                "startup: failed to open {PREFERENCES_STORE_FILE}: {e}; showing the main window"
-            );
-            true
-        }
-    };
+    let show = stored_show_window_on_start(read_preference_raw(app, SHOW_WINDOW_ON_START_KEY));
     if show {
         log::info!("startup: main window stays visible (show_window_on_start=true)");
         return;
@@ -108,17 +116,7 @@ pub fn stored_compute_mode(raw: Option<Value>) -> crate::transcribe_cpp_engine::
 pub fn saved_compute_mode<R: Runtime>(
     app: &AppHandle<R>,
 ) -> crate::transcribe_cpp_engine::backend::ComputeMode {
-    use tauri_plugin_store::StoreExt;
-
-    match app.store(PREFERENCES_STORE_FILE) {
-        Ok(store) => stored_compute_mode(store.get(COMPUTE_MODE_KEY)),
-        Err(e) => {
-            log::warn!(
-                "startup: failed to open {PREFERENCES_STORE_FILE} for {COMPUTE_MODE_KEY}: {e}; using auto"
-            );
-            crate::transcribe_cpp_engine::backend::ComputeMode::Auto
-        }
-    }
+    stored_compute_mode(read_preference_raw(app, COMPUTE_MODE_KEY))
 }
 
 #[cfg(test)]
@@ -217,6 +215,33 @@ mod tests {
             ComputeMode::Auto
         );
         assert_eq!(stored_compute_mode(None), ComputeMode::Auto);
+    }
+
+    #[test]
+    fn read_preference_raw_returns_the_stored_value_or_nothing() {
+        // The shared store-read helper behind both launch readers: the raw
+        // value under the key comes back verbatim (the resolvers judge it),
+        // and an absent key — the same shape the unopenable-store fallback
+        // produces — reads as None. The store-open error branch cannot be
+        // triggered on the mock runtime (removing the plugin makes
+        // `app.store` panic, not fail), and it behaves identically: `None`
+        // plus a WARN, after which each caller applies its factory default.
+        // A sentinel key is used on both ends: mock apps share the on-disk
+        // store file with the sibling tests' debounced auto-saves, and the
+        // real keys `compute_mode` / `show_window_on_start` belong to those
+        // tests' read-back expectations (covered through the public readers).
+        use serde_json::json;
+        use tauri_plugin_store::StoreExt;
+
+        let app = mock_app_with_store();
+        assert_eq!(read_preference_raw(app.handle(), "read-preference-raw-absent"), None);
+
+        let store = app.store(PREFERENCES_STORE_FILE).expect("store opens");
+        store.set("read-preference-raw-stored", json!({"nested": "value"}));
+        assert_eq!(
+            read_preference_raw(app.handle(), "read-preference-raw-stored"),
+            Some(json!({"nested": "value"}))
+        );
     }
 
     #[test]

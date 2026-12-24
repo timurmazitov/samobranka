@@ -601,8 +601,7 @@ impl SummaryService {
         // pass does) and hand it down to every generate request of this run.
         // Absent/unreadable values already mean Auto in the reader.
         let builtin_backend = if provider == LLMProvider::BuiltInAI {
-            let mode =
-                crate::audio::transcription::engine::saved_transcribe_cpp_compute_mode(&app).await;
+            let mode = crate::startup::saved_compute_mode(&app);
             info!("🧮 BuiltInAI compute mode for this generation: {}", mode.as_str());
             mode
         } else {

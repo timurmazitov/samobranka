@@ -252,7 +252,7 @@ pub async fn get_or_init_transcribe_cpp_provider_with_model<R: Runtime>(
 ) -> Result<Arc<dyn TranscriptionProvider>, CodedError> {
     use tauri::Emitter;
 
-    let mode = saved_transcribe_cpp_compute_mode(app).await;
+    let mode = crate::startup::saved_compute_mode(app);
 
     if let Some((provider, cached_mode)) =
         crate::transcribe_cpp_engine::transcription::provider_with_mode()
@@ -461,22 +461,5 @@ pub async fn get_or_init_transcribe_cpp_provider_for_batch<R: Runtime>(
         &configured_model,
     );
     get_or_init_transcribe_cpp_provider_with_model(app, Some(model)).await
-}
-
-/// The saved compute mode («режим вычислений»), read from the
-/// `compute_mode` key of `preferences.json` — the same store path the theme
-/// and launch visibility use (app launch settings ticket 04). Absent,
-/// unreadable or unknown values mean Auto; the read is an in-memory cache
-/// hit (the store plugin caches the file per process), so it never blocks.
-/// The historic `transcribeBackend` transcript-config column is no longer
-/// consulted.
-///
-/// Provider-agnostic: the diarization pass and the BuiltInAI summary read
-/// the same setting through this reader, so all three engines follow one
-/// «режим вычислений».
-pub(crate) async fn saved_transcribe_cpp_compute_mode<R: Runtime>(
-    app: &AppHandle<R>,
-) -> crate::transcribe_cpp_engine::backend::ComputeMode {
-    crate::startup::saved_compute_mode(app)
 }
 

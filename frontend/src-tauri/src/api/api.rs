@@ -808,9 +808,10 @@ pub async fn api_save_transcript_config<R: Runtime>(
     // The compute mode («режим вычислений») no longer travels with this
     // save (app launch settings ticket 04): it lives under the
     // `compute_mode` key of `preferences.json`, written only by the
-    // frontend launch bridge. The NOT NULL `transcribeBackend` column stays
-    // in the schema without a migration, so the repository save still
-    // receives the schema default.
+    // frontend launch bridge. The save leaves the NOT NULL `transcribeBackend`
+    // column alone — the legacy value stored before the move survives saves
+    // unchanged (the spec: the save command «больше не принимает и не
+    // сохраняет режим»); a fresh row keeps the schema default.
     log_info!(
         "Transcript config save requested; provider={}, model={}",
         provider,
@@ -818,11 +819,8 @@ pub async fn api_save_transcript_config<R: Runtime>(
     );
     let pool = state.db_manager.pool();
 
-    if let Err(e) = SettingsRepository::save_transcript_config(
-        pool,
-        &provider,
-        &model,
-        crate::transcribe_cpp_engine::backend::ComputeMode::Auto.as_str(),
+    if let Err(e) = SettingsRepository::save_transcript_config_preserving_backend(
+        pool, &provider, &model,
     )
     .await
     {
@@ -1775,10 +1773,10 @@ mod transcript_config_compute_mode_tests {
     //! App launch settings ticket 04: the compute mode («режим вычислений»)
     //! moved to `preferences.json` (the `compute_mode` key read by
     //! `startup::saved_compute_mode`). The transcript-config commands are no
-    //! longer its source: the save command does not accept a mode at all,
-    //! and the read command does not report one. The NOT NULL column stays
-    //! in the schema, so the repository save still receives the schema
-    //! default.
+    //! longer its source: the save command does not accept a mode at all and
+    //! does not touch the legacy column — the stored value survives saves
+    //! unchanged — and the read command does not report a mode. The NOT NULL
+    //! column stays in the schema with its default for fresh rows.
 
     use super::{api_get_transcript_config, api_save_transcript_config};
     use crate::database::manager::DatabaseManager;
@@ -1801,10 +1799,12 @@ mod transcript_config_compute_mode_tests {
     }
 
     #[tokio::test]
-    async fn the_save_command_takes_no_mode_and_keeps_the_column_default() {
-        // The command signature has no mode argument; the NOT NULL column is
-        // still written with its schema default through the repository, so
-        // no migration is needed and nothing outside the schema changes.
+    async fn the_save_command_takes_no_mode_and_preserves_the_legacy_column() {
+        // The command signature has no mode argument, and a save must not
+        // alter the legacy `transcribeBackend` column: a fresh row keeps the
+        // schema default 'auto', and a legacy value written before the move
+        // survives later saves unchanged (the spec — the save «больше не
+        // принимает и не сохраняет режим» and rewrites nothing).
         let (_dir, app) = app_with_db().await;
         api_save_transcript_config(
             app.handle().clone(),
@@ -1828,7 +1828,34 @@ mod transcript_config_compute_mode_tests {
         assert_eq!(
             row.transcribe_backend.as_deref(),
             Some("auto"),
-            "the retired column keeps its schema default; the mode no longer travels with this save"
+            "a fresh row keeps the schema default; the mode no longer travels with this save"
+        );
+
+        // A legacy value written before the move must survive later saves
+        // unchanged — the save command has no right to rewrite it.
+        SettingsRepository::save_transcript_config(pool, "transcribeCpp", "some-model", "vulkan")
+            .await
+            .unwrap();
+        api_save_transcript_config(
+            app.handle().clone(),
+            app.state(),
+            "transcribeCpp".to_string(),
+            "gigaam-v3-ctc-Q8_0".to_string(),
+            None,
+            None,
+        )
+        .await
+        .expect("config saved again");
+
+        let row = SettingsRepository::get_transcript_config(pool)
+            .await
+            .unwrap()
+            .expect("row stored");
+        assert_eq!(row.model, "gigaam-v3-ctc-Q8_0");
+        assert_eq!(
+            row.transcribe_backend.as_deref(),
+            Some("vulkan"),
+            "the save must not alter the legacy column; the stored value survives"
         );
     }
 
