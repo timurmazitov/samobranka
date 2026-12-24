@@ -62,6 +62,15 @@
         "title": "Notifications",
         "description": "Enable or disable notifications of start and end of meeting"
       },
+      "application": {
+        "title": "Application",
+        "autostart": {
+          "label": "Launch at system startup",
+          "description": "Start Samobranka automatically when you sign in to the system",
+          "enableError": "Failed to enable autostart",
+          "disableError": "Failed to disable autostart"
+        }
+      },
       "storage": {
         "title": "Data Storage Locations",
         "description": "View and access where Samobranka stores your data",

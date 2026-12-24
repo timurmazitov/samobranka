@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next"
 import { Switch } from "./ui/switch"
 import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
+import { toast } from "sonner"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { AppLanguageSelector } from "./AppLanguageSelector"
 
@@ -21,11 +22,47 @@ export function PreferenceSettings() {
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [previousNotificationsEnabled, setPreviousNotificationsEnabled] = useState<boolean | null>(null);
+  // App launch settings ticket 01: the «Приложение» card's autostart switch.
+  // The OS registration (the autostart plugin's state) is the source of
+  // truth — it is re-read on every open, so a manual switch-off in the
+  // system settings shows as off here.
+  const [autostartEnabled, setAutostartEnabled] = useState(false);
 
-  // Lazy load preferences on mount (only loads if not already cached)
   useEffect(() => {
     loadPreferences();
   }, [loadPreferences]);
+
+  // Read the real OS registration when the settings open (no local mirror in
+  // preferences.json — the plugin registration is the only source of truth).
+  useEffect(() => {
+    let cancelled = false;
+    invoke<boolean>('api_get_autostart_enabled')
+      .then((enabled) => {
+        if (!cancelled) setAutostartEnabled(enabled);
+      })
+      .catch((error) => {
+        console.error('Failed to read autostart registration:', error);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleAutostartToggle = async (enabled: boolean) => {
+    // Apply immediately (no Save button); on a registration failure revert to
+    // the previous state and surface a localized warning toast.
+    setAutostartEnabled(enabled);
+    try {
+      await invoke(enabled ? 'api_enable_autostart' : 'api_disable_autostart');
+    } catch (error) {
+      console.error('Failed to update autostart registration:', error);
+      setAutostartEnabled(!enabled);
+      toast.warning(
+        t(enabled
+          ? 'settings.general.application.autostart.enableError'
+          : 'settings.general.application.autostart.disableError'),
+        { description: error instanceof Error ? error.message : String(error), duration: 4000 },
+      );
+    }
+  };
 
   // Update notificationsEnabled when notificationSettings are loaded from global state
   useEffect(() => {
@@ -115,6 +152,24 @@ export function PreferenceSettings() {
     <div className="space-y-6">
       {/* Interface language */}
       <AppLanguageSelector />
+
+      {/* Application Section (app launch settings ticket 01): further rows
+          («Показывать окно при запуске», «Аппаратное ускорение») come in
+          tickets 02/03. */}
+      <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
+        <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.application.title')}</h3>
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="font-medium text-foreground">{t('settings.general.application.autostart.label')}</p>
+            <p className="text-sm text-muted-foreground">{t('settings.general.application.autostart.description')}</p>
+          </div>
+          <Switch
+            data-testid="autostart-switch"
+            checked={autostartEnabled}
+            onCheckedChange={handleAutostartToggle}
+          />
+        </div>
+      </div>
 
       {/* Notifications Section */}
       <div className="bg-card rounded-lg border border-border p-6 shadow-sm">

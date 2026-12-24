@@ -133,6 +133,11 @@ tauri-plugin-process = "2.3.0"
 # Desktop-only single instance guard
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "=2.3.7"
+# App launch settings ticket 01: autostart registration (OS registry is the
+# source of truth; macOS uses LaunchAgent, Linux XDG-autostart, Windows registry).
+# Pinned like single-instance: newer plugin versions cascade the whole tauri
+# stack in Cargo.lock and raise the MSRV above this crate's rust-version.
+tauri-plugin-autostart = "=2.3.0"
 
 # macOS-specific dependencies (audio capture, screen/window helpers)
 [target.'cfg(target_os = "macos")'.dependencies]

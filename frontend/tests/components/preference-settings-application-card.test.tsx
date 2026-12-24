@@ -1,0 +1,235 @@
+/**
+ * App launch settings ticket 01: the «Приложение» card on the General tab.
+ *
+ * The card sits directly after the interface-language selector; its first row
+ * is the «Запускать при старте системы» switch. The switch reads the real OS
+ * registration through the Tauri commands on every open, applies toggles
+ * immediately (no Save button), and on registration failure shows a warning
+ * toast and reverts. Mocking follows transcript-settings-transcribecpp-section:
+ * the invoke seam is scripted through the pristine `@tauri-apps/api/core` file
+ * URL plus the `window.__TAURI_INTERNALS__` shim, and every mocked module is
+ * restored in `afterAll` because Bun leaks `mock.module` across files.
+ */
+import React from 'react';
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import en from '../../src/i18n/locales/en/translation.json';
+import ru from '../../src/i18n/locales/ru/translation.json';
+
+// Pristine exports captured BEFORE any mock is installed (Bun module mocks
+// persist across test files in one process).
+const originalPaths = [
+  '../../src/components/ui/switch',
+  '../../src/components/AppLanguageSelector',
+  '../../src/contexts/ConfigContext',
+  'sonner',
+] as const;
+const originals = await Promise.all(
+  originalPaths.map(async path => [path, { ...(await import(path)) }] as const),
+);
+afterAll(() => {
+  for (const [path, exports] of originals) mock.module(path, () => exports);
+});
+
+// The Radix Switch needs a DOM; the card only wires value and callback, so a
+// plain recorder keeps the wiring observable (props are spread, so the card's
+// `data-testid` identifies which switch a render belongs to).
+interface SwitchRender {
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  'data-testid'?: string;
+}
+const switchRenders: SwitchRender[] = [];
+mock.module('../../src/components/ui/switch', () => ({
+  Switch: (props: SwitchRender) => {
+    switchRenders.push(props);
+    return <div data-testid={props['data-testid']} />;
+  },
+}));
+
+// The language selector has its own suite; a marker stub keeps this test free
+// of its store bridge while still pinning the card's position after it.
+mock.module('../../src/components/AppLanguageSelector', () => ({
+  AppLanguageSelector: () => <div>APP_LANGUAGE_MARKER</div>,
+}));
+
+// The notification/storage cards load through the config context; this suite
+// only needs PreferenceSettings to render past its loading gates.
+mock.module('../../src/contexts/ConfigContext', () => ({
+  useConfig: () => ({
+    notificationSettings: null,
+    storageLocations: { database: '/db', models: '/models', recordings: '/rec' },
+    isLoadingPreferences: false,
+    loadPreferences: async () => {},
+    updateNotificationSettings: async () => {},
+  }),
+}));
+
+// Autostart runs through the Tauri commands on the invoke seam (Rust wrappers
+// over the autostart plugin). Scripted fake + the `window.__TAURI_INTERNALS__`
+// shim so the component lands in `invokeCalls` whichever binding it captured.
+const realCorePath = new URL('../../node_modules/@tauri-apps/api/core.js', import.meta.url).href;
+const originalCore = { ...(await import(realCorePath)) };
+interface InvokeCall {
+  command: string;
+  args?: unknown;
+}
+const invokeCalls: InvokeCall[] = [];
+// Per-test script: the state `api_get_autostart_enabled` reports and whether
+// the enable/disable commands fail (registration error simulation).
+let registered = false;
+let failRegistration = false;
+const scriptedInvoke = async (command: string, args?: unknown) => {
+  invokeCalls.push({ command, args });
+  if (command === 'api_get_autostart_enabled') return registered;
+  if (command === 'api_enable_autostart' || command === 'api_disable_autostart') {
+    if (failRegistration) throw new Error('os registration refused');
+    registered = command === 'api_enable_autostart';
+    return undefined;
+  }
+  return undefined;
+};
+const mockCore = () => mock.module('@tauri-apps/api/core', () => ({
+  ...originalCore,
+  invoke: scriptedInvoke,
+}));
+mockCore();
+
+// Toast recorder: the failure path must surface a warning toast.
+const originalSonner = { ...(await import('sonner')) };
+const notify = mock((..._args: unknown[]) => {});
+mock.module('sonner', () => ({
+  ...originalSonner,
+  toast: Object.assign(notify, {
+    success: notify,
+    error: notify,
+    info: notify,
+    warning: notify,
+  }),
+}));
+
+// The component reads `t()`; bootstrap the i18n instance so keys resolve.
+await import('../../src/i18n');
+
+// Re-evaluate the component under THIS file's mocks (cache-busting specifier,
+// same pattern as the transcription-settings section test).
+const settingsPath = '../../src/components/PreferenceSettings?v=app-launch-01';
+const settingsModule: typeof import('../../src/components/PreferenceSettings') =
+  await import(settingsPath);
+const { PreferenceSettings } = settingsModule;
+
+beforeEach(() => {
+  mockCore();
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: { invoke: scriptedInvoke },
+  };
+  invokeCalls.length = 0;
+  switchRenders.length = 0;
+  registered = false;
+  failRegistration = false;
+  notify.mockClear();
+});
+
+let renderer: ReactTestRenderer | undefined;
+afterEach(async () => {
+  if (renderer) await act(async () => renderer!.unmount());
+  renderer = undefined;
+});
+
+async function render(): Promise<ReactTestRenderer> {
+  await act(async () => {
+    renderer = create(<PreferenceSettings />);
+  });
+  return renderer!;
+}
+
+function textOf(view: ReactTestRenderer): string {
+  return JSON.stringify(view.toJSON());
+}
+
+/** The card's autostart switch, from the most recent render. */
+function autostartSwitch(): SwitchRender {
+  const entries = switchRenders.filter(s => s['data-testid'] === 'autostart-switch');
+  expect(entries.length).toBeGreaterThan(0);
+  return entries.at(-1)!;
+}
+
+const cardTitle = () => en.settings.general.application!.title as unknown as string;
+
+test('the app card renders directly after the language selector with the autostart row', async () => {
+  const view = await render();
+  const text = textOf(view);
+
+  expect(text).toContain('APP_LANGUAGE_MARKER');
+  expect(text).toContain(cardTitle());
+  expect(text).toContain(en.settings.general.application!.autostart!.label);
+  expect(text).toContain(en.settings.general.application!.autostart!.description);
+
+  // Immediately after the language selector, before the notifications card.
+  expect(text.indexOf('APP_LANGUAGE_MARKER')).toBeLessThan(text.indexOf(cardTitle()));
+  expect(text.indexOf(cardTitle())).toBeLessThan(
+    text.indexOf(en.settings.general.notifications.title),
+  );
+});
+
+test('the switch reflects the OS registration read on open', async () => {
+  registered = true;
+  const view = await render();
+
+  // The card reads the real registration state through the command on mount.
+  expect(invokeCalls.some(c => c.command === 'api_get_autostart_enabled')).toBe(true);
+  await act(async () => {});
+  expect(autostartSwitch().checked).toBe(true);
+  expect(textOf(view)).toBeTruthy();
+});
+
+test('turning the switch on registers autostart through the enable command', async () => {
+  registered = false;
+  await render();
+  invokeCalls.length = 0;
+
+  await act(async () => { autostartSwitch().onCheckedChange?.(true); });
+
+  expect(invokeCalls.some(c => c.command === 'api_enable_autostart')).toBe(true);
+  expect(autostartSwitch().checked).toBe(true);
+});
+
+test('turning the switch off unregisters autostart through the disable command', async () => {
+  registered = true;
+  await render();
+  invokeCalls.length = 0;
+
+  await act(async () => { autostartSwitch().onCheckedChange?.(false); });
+
+  expect(invokeCalls.some(c => c.command === 'api_disable_autostart')).toBe(true);
+  expect(autostartSwitch().checked).toBe(false);
+});
+
+test('a failed enable shows a localized warning toast and the switch reverts', async () => {
+  registered = false;
+  failRegistration = true;
+  await render();
+  invokeCalls.length = 0;
+
+  await act(async () => { autostartSwitch().onCheckedChange?.(true); });
+
+  expect(notify).toHaveBeenCalled();
+  const warningCall = notify.mock.calls.find(args => args[0] === en.settings.general.application!.autostart!.enableError);
+  expect(warningCall).toBeDefined();
+  // The switch is back at the real (off) state — it never claims a registration
+  // that the OS refused.
+  expect(autostartSwitch().checked).toBe(false);
+});
+
+test('the autostart strings render in Russian from the ru catalog', async () => {
+  const { default: i18n } = await import('../../src/i18n');
+  await act(async () => { await i18n.changeLanguage('ru'); });
+  try {
+    const text = textOf(await render());
+    expect(text).toContain(ru.settings.general.application!.title);
+    expect(text).toContain(ru.settings.general.application!.autostart!.label);
+    expect(text).not.toContain(cardTitle());
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); });
+  }
+});

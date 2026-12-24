@@ -84,6 +84,7 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 | Notes column (permanent meeting list between sidebar and content), its width persistence and layout offsets | [NotesColumn/](frontend/src/components/NotesColumn/), [notes-column-width.ts](frontend/src/lib/notes-column-width.ts), [layout-offset.ts](frontend/src/lib/layout-offset.ts), [meeting-route.ts](frontend/src/lib/meeting-route.ts) |
 | Theme model and store/localStorage bridge, provider, anti-flash script, settings card | [theme.ts](frontend/src/lib/theme.ts), [ThemeContext.tsx](frontend/src/contexts/ThemeContext.tsx), [theme-init.js](frontend/public/theme-init.js), [ThemeSelector.tsx](frontend/src/components/ThemeSelector.tsx) |
 | Native window theme at startup | [theme.rs](frontend/src-tauri/src/theme.rs) |
+| Autostart registration commands (OS registration is the source of truth) and the «Приложение» settings card | [autostart.rs](frontend/src-tauri/src/autostart.rs), [PreferenceSettings.tsx](frontend/src/components/PreferenceSettings.tsx) |
 
 ## Verification and Privacy
 

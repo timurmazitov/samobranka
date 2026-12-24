@@ -38,6 +38,7 @@ pub(crate) use perf_trace;
 pub mod api;
 pub mod audio;
 pub mod audio_cpp_engine;
+pub mod autostart;
 pub mod transcribe_cpp_engine;
 pub mod config;
 pub mod console_utils;
@@ -549,6 +550,15 @@ pub fn run() {
 
             tray::focus_main_window(app);
         }));
+
+        // App launch settings ticket 01: autostart registration behind the
+        // «Запускать при старте системы» switch. macOS uses the LaunchAgent
+        // scheme; no launch args — hiddenness on start is driven by the
+        // `show_window_on_start` key (ticket 02), not argv.
+        builder = builder.plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ));
     }
 
     builder
@@ -845,6 +855,10 @@ pub fn run() {
             audio::recording_preferences::get_audio_backend_info,
             // Language preference commands
             set_language_preference,
+            // Autostart registration commands (app launch settings ticket 01)
+            autostart::api_get_autostart_enabled,
+            autostart::api_enable_autostart,
+            autostart::api_disable_autostart,
             // Notification system commands
             notifications::commands::get_notification_settings,
             notifications::commands::set_notification_settings,
