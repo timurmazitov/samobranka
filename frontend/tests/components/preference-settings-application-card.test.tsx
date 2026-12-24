@@ -1,5 +1,5 @@
 /**
- * App launch settings ticket 01: the «Приложение» card on the General tab.
+ * App launch settings tickets 01/02: the «Приложение» card on the General tab.
  *
  * The card sits directly after the interface-language selector; its first row
  * is the «Запускать при старте системы» switch. The switch reads the real OS
@@ -22,6 +22,7 @@ const originalPaths = [
   '../../src/components/ui/switch',
   '../../src/components/AppLanguageSelector',
   '../../src/contexts/ConfigContext',
+  '../../src/lib/app-launch',
   'sonner',
 ] as const;
 const originals = await Promise.all(
@@ -63,6 +64,24 @@ mock.module('../../src/contexts/ConfigContext', () => ({
     loadPreferences: async () => {},
     updateNotificationSettings: async () => {},
   }),
+}));
+
+// App launch settings ticket 02: the «Показывать окно при запуске» switch
+// writes through the launch bridge (like the app-language bridge, the store
+// seam is mocked at the src/lib boundary). Scripted: stored value + whether
+// the write fails.
+let storedShowWindow = true;
+let failShowWindowSave = false;
+const bridgeCalls: boolean[] = [];
+const originalLaunchBridge = { ...(await import('../../src/lib/app-launch')) };
+mock.module('../../src/lib/app-launch', () => ({
+  ...originalLaunchBridge,
+  loadShowWindowOnStart: async () => storedShowWindow,
+  saveShowWindowOnStart: async (value: boolean) => {
+    bridgeCalls.push(value);
+    if (failShowWindowSave) throw new Error('store write refused');
+    storedShowWindow = value;
+  },
 }));
 
 // Autostart runs through the Tauri commands on the invoke seam (Rust wrappers
@@ -113,7 +132,7 @@ await import('../../src/i18n');
 
 // Re-evaluate the component under THIS file's mocks (cache-busting specifier,
 // same pattern as the transcription-settings section test).
-const settingsPath = '../../src/components/PreferenceSettings?v=app-launch-01';
+const settingsPath = '../../src/components/PreferenceSettings?v=app-launch-02';
 const settingsModule: typeof import('../../src/components/PreferenceSettings') =
   await import(settingsPath);
 const { PreferenceSettings } = settingsModule;
@@ -127,6 +146,9 @@ beforeEach(() => {
   switchRenders.length = 0;
   registered = false;
   failRegistration = false;
+  storedShowWindow = true;
+  failShowWindowSave = false;
+  bridgeCalls.length = 0;
   notify.mockClear();
 });
 
@@ -154,6 +176,13 @@ function autostartSwitch(): SwitchRender {
   return entries.at(-1)!;
 }
 
+/** The card's show-window switch, from the most recent render. */
+function showWindowSwitch(): SwitchRender {
+  const entries = switchRenders.filter(s => s['data-testid'] === 'show-window-switch');
+  expect(entries.length).toBeGreaterThan(0);
+  return entries.at(-1)!;
+}
+
 const cardTitle = () => en.settings.general.application!.title as unknown as string;
 
 test('the app card renders directly after the language selector with the autostart row', async () => {
@@ -164,6 +193,8 @@ test('the app card renders directly after the language selector with the autosta
   expect(text).toContain(cardTitle());
   expect(text).toContain(en.settings.general.application!.autostart!.label);
   expect(text).toContain(en.settings.general.application!.autostart!.description);
+  expect(text).toContain(en.settings.general.application!.showWindow!.label);
+  expect(text).toContain(en.settings.general.application!.showWindow!.description);
 
   // Immediately after the language selector, before the notifications card.
   expect(text.indexOf('APP_LANGUAGE_MARKER')).toBeLessThan(text.indexOf(cardTitle()));
@@ -221,6 +252,52 @@ test('a failed enable shows a localized warning toast and the switch reverts', a
   expect(autostartSwitch().checked).toBe(false);
 });
 
+test('the show-window switch reflects the stored choice on open', async () => {
+  // Absent/stored-true is the default (current behavior preserved).
+  storedShowWindow = true;
+  await render();
+  await act(async () => {});
+  expect(showWindowSwitch().checked).toBe(true);
+
+  storedShowWindow = false;
+  await render();
+  await act(async () => {});
+  expect(showWindowSwitch().checked).toBe(false);
+});
+
+test('toggling the show-window switch writes through the preferences bridge', async () => {
+  storedShowWindow = true;
+  await render();
+  await act(async () => {});
+  bridgeCalls.length = 0;
+
+  await act(async () => { showWindowSwitch().onCheckedChange?.(false); });
+
+  // The write goes to the single-writer bridge (preferences.json
+  // `show_window_on_start`), not through a Rust command.
+  expect(bridgeCalls).toEqual([false]);
+  expect(invokeCalls.every(c => !c.command.startsWith('api_set'))).toBe(true);
+  expect(showWindowSwitch().checked).toBe(false);
+});
+
+test('a failed show-window write reverts the switch and toasts', async () => {
+  storedShowWindow = true;
+  failShowWindowSave = true;
+  await render();
+  await act(async () => {});
+  bridgeCalls.length = 0;
+
+  await act(async () => { showWindowSwitch().onCheckedChange?.(false); });
+
+  const errorCall = notify.mock.calls.find(
+    args => args[0] === en.settings.general.application!.showWindow!.saveError,
+  );
+  expect(errorCall).toBeDefined();
+  // The switch is back at the stored (on) state — it never claims a choice
+  // the store refused to keep.
+  expect(showWindowSwitch().checked).toBe(true);
+});
+
 test('the autostart strings render in Russian from the ru catalog', async () => {
   const { default: i18n } = await import('../../src/i18n');
   await act(async () => { await i18n.changeLanguage('ru'); });
@@ -228,6 +305,7 @@ test('the autostart strings render in Russian from the ru catalog', async () => 
     const text = textOf(await render());
     expect(text).toContain(ru.settings.general.application!.title);
     expect(text).toContain(ru.settings.general.application!.autostart!.label);
+    expect(text).toContain(ru.settings.general.application!.showWindow!.label);
     expect(text).not.toContain(cardTitle());
   } finally {
     await act(async () => { await i18n.changeLanguage('en'); });

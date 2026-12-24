@@ -69,6 +69,11 @@
           "description": "Start Samobranka automatically when you sign in to the system",
           "enableError": "Failed to enable autostart",
           "disableError": "Failed to disable autostart"
+        },
+        "showWindow": {
+          "label": "Show window on start",
+          "description": "Show the main window when the app starts; when off, the app starts quietly to the tray",
+          "saveError": "Failed to save the setting"
         }
       },
       "storage": {

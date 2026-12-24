@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { toast } from "sonner"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { AppLanguageSelector } from "./AppLanguageSelector"
+import { loadShowWindowOnStart, saveShowWindowOnStart } from "@/lib/app-launch";
 
 export function PreferenceSettings() {
   const { t } = useTranslation();
@@ -27,6 +28,10 @@ export function PreferenceSettings() {
   // truth — it is re-read on every open, so a manual switch-off in the
   // system settings shows as off here.
   const [autostartEnabled, setAutostartEnabled] = useState(false);
+  // App launch settings ticket 02: «Показывать окно при запуске» — stored
+  // in preferences.json under `show_window_on_start` (default on, written
+  // only through the launch bridge).
+  const [showWindowOnStart, setShowWindowOnStart] = useState(true);
 
   useEffect(() => {
     loadPreferences();
@@ -61,6 +66,36 @@ export function PreferenceSettings() {
           : 'settings.general.application.autostart.disableError'),
         { description: error instanceof Error ? error.message : String(error), duration: 4000 },
       );
+    }
+  };
+
+  // Read the stored choice when the settings open (Rust applies it on the
+  // next start; the switch always mirrors the store).
+  useEffect(() => {
+    let cancelled = false;
+    loadShowWindowOnStart()
+      .then((value) => {
+        if (!cancelled) setShowWindowOnStart(value);
+      })
+      .catch((error) => {
+        console.error('Failed to read show-window-on-start preference:', error);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleShowWindowToggle = async (enabled: boolean) => {
+    // Apply immediately (no Save button); on a store-write failure revert to
+    // the stored value and surface a localized warning toast.
+    setShowWindowOnStart(enabled);
+    try {
+      await saveShowWindowOnStart(enabled);
+    } catch (error) {
+      console.error('Failed to save show-window-on-start preference:', error);
+      setShowWindowOnStart(!enabled);
+      toast.error(t('settings.general.application.showWindow.saveError'), {
+        description: error instanceof Error ? error.message : String(error),
+        duration: 4000,
+      });
     }
   };
 
@@ -153,9 +188,8 @@ export function PreferenceSettings() {
       {/* Interface language */}
       <AppLanguageSelector />
 
-      {/* Application Section (app launch settings ticket 01): further rows
-          («Показывать окно при запуске», «Аппаратное ускорение») come in
-          tickets 02/03. */}
+      {/* Application Section (app launch settings tickets 01/02): the
+          «Аппаратное ускорение» row comes in ticket 03. */}
       <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
         <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.application.title')}</h3>
         <div className="flex items-center justify-between">
@@ -167,6 +201,17 @@ export function PreferenceSettings() {
             data-testid="autostart-switch"
             checked={autostartEnabled}
             onCheckedChange={handleAutostartToggle}
+          />
+        </div>
+        <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
+          <div>
+            <p className="font-medium text-foreground">{t('settings.general.application.showWindow.label')}</p>
+            <p className="text-sm text-muted-foreground">{t('settings.general.application.showWindow.description')}</p>
+          </div>
+          <Switch
+            data-testid="show-window-switch"
+            checked={showWindowOnStart}
+            onCheckedChange={handleShowWindowToggle}
           />
         </div>
       </div>

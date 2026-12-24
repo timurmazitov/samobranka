@@ -55,6 +55,7 @@ pub mod groq;
 pub mod l10n;
 pub mod model_downloader;
 pub mod openrouter;
+pub mod startup;
 pub mod state;
 pub mod summary;
 pub mod theme;
@@ -607,6 +608,16 @@ pub fn run() {
             // the theme lands before first meaningful paint. Live switches
             // go through the frontend's `setTheme` (`@tauri-apps/api/window`).
             theme::apply_startup_theme(_app.handle());
+
+            // Hide the main window before its first paint when the stored
+            // choice says not to show it at launch (app launch settings
+            // ticket 02): reads `show_window_on_start` from
+            // preferences.json; only an exact `false` hides, absent/corrupt/
+            // unreadable show (a broken read never costs the user their
+            // window). Re-showing works through the tray «Открыть главное
+            // окно» item and the single-instance callback, both via
+            // `tray::focus_main_window`.
+            startup::apply_startup_window_visibility(_app.handle());
 
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {
