@@ -2,7 +2,7 @@
 
 Samobranka has no compile-time GPU build variants. The application always compiles CPU-only; hardware acceleration is chosen at runtime by the native runtimes it loads:
 
-*   **Transcription** runs on the prebuilt transcribe.cpp runtime (staged with `pnpm run stage:transcribe`) and follows the compute-mode setting in **Settings → Transcript Model**: **Auto**, **Vulkan (GPU)**, or **CPU**.
+*   **Transcription** runs on the prebuilt transcribe.cpp runtime (staged with `pnpm run stage:transcribe`) and follows the compute-mode setting in **Settings → General → Application → Hardware acceleration** («Аппаратное ускорение»): **Auto**, **Vulkan (GPU)**, or **CPU**.
 *   **Diarization** runs on the audio.cpp library (Nemotron-3 Diarization model) and follows the same compute-mode setting as transcription; in **Auto** it picks its compute backend from the available hardware.
 *   **Summaries** via the local `llama-helper` sidecar run on the pinned, staged llama.cpp runtime (release `v1.1.0` → nightly `b12774`, staged with `pnpm run stage:llama`) and follow the same compute-mode setting as transcription and diarization. Windows gets GPU summaries through the Vulkan lane for the first time; macOS uses the Metal lane. See the [build instructions](BUILDING.md#first-run-sidecar-setup).
 
@@ -20,7 +20,7 @@ Verify a Vulkan driver without the app: `vulkaninfo` (Linux/Windows SDK tools) o
 
 ## Diarization (audio.cpp)
 
-The audio.cpp diarization library is loaded at runtime and follows the same compute-mode setting as transcription (**Settings → Transcript Model** → **Auto** / **Vulkan (GPU)** / **CPU**):
+The audio.cpp diarization library is loaded at runtime and follows the same compute-mode setting as transcription (**Settings → General → Application → Hardware acceleration** → **Auto** / **Vulkan (GPU)** / **CPU**):
 
 *   **Auto** — the compute backend is chosen from hardware detection: an NVIDIA, AMD, or Intel GPU selects the Vulkan backend (Vulkan is served by the GPU driver's ICD, so no manual configuration is needed); no supported GPU selects CPU.
 *   **Vulkan (GPU)** — the Vulkan backend is requested regardless of detection.
@@ -41,7 +41,7 @@ any setting.
 
 ## Summaries (llama.cpp)
 
-Local summary generation (the BuiltInAI provider) runs in the `llama-helper` sidecar, which dlopens the pinned, staged llama.cpp runtime (release `v1.1.0` → nightly `b12774`, SHA-256-pinned per asset; stage it with `pnpm run stage:llama`). The sidecar follows the same compute-mode setting as transcription and diarization (**Settings → Transcript Model** → **Auto** / **Vulkan (GPU)** / **CPU**); cloud summary providers and Ollama are unaffected by it.
+Local summary generation (the BuiltInAI provider) runs in the `llama-helper` sidecar, which dlopens the pinned, staged llama.cpp runtime (release `v1.1.0` → nightly `b12774`, SHA-256-pinned per asset; stage it with `pnpm run stage:llama`). The sidecar follows the same compute-mode setting as transcription and diarization (**Settings → General → Application → Hardware acceleration** → **Auto** / **Vulkan (GPU)** / **CPU**); cloud summary providers and Ollama are unaffected by it.
 
 *   **Auto** — the Vulkan module is loaded with the CPU modules; when the ggml device registry sees no usable GPU, generation runs on CPU. This is the intended auto semantics, not a fallback.
 *   **Vulkan (GPU)** — GPU offload is requested; the number of offloaded layers is computed from the actually selected device's real free/total VRAM (`ggml_backend_dev_memory`), with partial offload when the VRAM does not fit the whole model.

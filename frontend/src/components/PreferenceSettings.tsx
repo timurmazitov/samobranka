@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Switch } from "./ui/switch"
 import {
@@ -23,6 +23,69 @@ import {
   saveShowWindowOnStart,
 } from "@/lib/app-launch";
 
+/**
+ * One row of the «Приложение» card backed by `preferences.json` through the
+ * launch bridge (app launch settings tickets 02/04): reads the stored value
+ * when the settings open and writes changes optimistically — the control
+ * mirrors the choice immediately, and a store-write failure reverts to the
+ * stored value and surfaces a localized error toast. Shared by
+ * «Показывать окно при запуске» and «Аппаратное ускорение»; the autostart
+ * row deliberately does NOT use it (its source of truth is the OS
+ * registration through the autostart plugin, not the store).
+ */
+function useStoredPreference<T>(
+  load: () => Promise<T>,
+  save: (value: T) => Promise<void>,
+  fallback: T,
+  saveErrorText: string,
+): readonly [T, (next: T) => Promise<void>] {
+  const [value, setValue] = useState<T>(fallback);
+  // Mirrors `value` for the async save path: the revert on failure returns
+  // to the value that was on screen when the write started, exactly like the
+  // per-row handlers this hook replaced.
+  const valueRef = useRef(value);
+  const setValueTracked = useCallback((next: T) => {
+    valueRef.current = next;
+    setValue(next);
+  }, []);
+
+  // Read the stored choice when the settings open (Rust/the engines apply it
+  // on the next start/run; the control always mirrors the store).
+  useEffect(() => {
+    let cancelled = false;
+    load()
+      .then((stored) => {
+        if (!cancelled) setValueTracked(stored);
+      })
+      .catch((error) => {
+        console.error('Failed to read stored preference:', error);
+      });
+    return () => { cancelled = true; };
+  }, [load, setValueTracked]);
+
+  const update = useCallback(
+    async (next: T) => {
+      // Apply immediately (no Save button); on a store-write failure revert
+      // to the stored value and surface a localized error toast.
+      const previous = valueRef.current;
+      setValueTracked(next);
+      try {
+        await save(next);
+      } catch (error) {
+        console.error('Failed to save stored preference:', error);
+        setValueTracked(previous);
+        toast.error(saveErrorText, {
+          description: error instanceof Error ? error.message : String(error),
+          duration: 4000,
+        });
+      }
+    },
+    [save, saveErrorText, setValueTracked],
+  );
+
+  return [value, update] as const;
+}
+
 export function PreferenceSettings() {
   const { t } = useTranslation();
   const {
@@ -41,15 +104,24 @@ export function PreferenceSettings() {
   // truth — it is re-read on every open, so a manual switch-off in the
   // system settings shows as off here.
   const [autostartEnabled, setAutostartEnabled] = useState(false);
-  // App launch settings ticket 02: «Показывать окно при запуске» — stored
-  // in preferences.json under `show_window_on_start` (default on, written
-  // only through the launch bridge).
-  const [showWindowOnStart, setShowWindowOnStart] = useState(true);
-  // App launch settings ticket 04: «режим вычислений» (UI title «Аппаратное
-  // ускорение») — stored in preferences.json under `compute_mode` (default
-  // 'auto', written only through the launch bridge; the old transcript-config
-  // `transcribeBackend` value is simply ignored — no migration).
-  const [computeMode, setComputeMode] = useState<ComputeMode>('auto');
+  // App launch settings tickets 02/04: «Показывать окно при запуске» and
+  // «режим вычислений» (UI title «Аппаратное ускорение») — stored in
+  // preferences.json under `show_window_on_start` / `compute_mode` (defaults
+  // on / 'auto', written only through the launch bridge; the old
+  // transcript-config `transcribeBackend` value is simply ignored — no
+  // migration).
+  const [showWindowOnStart, updateShowWindowOnStart] = useStoredPreference(
+    loadShowWindowOnStart,
+    saveShowWindowOnStart,
+    true,
+    t('settings.general.application.showWindow.saveError'),
+  );
+  const [computeMode, updateComputeMode] = useStoredPreference(
+    loadComputeMode,
+    saveComputeMode,
+    'auto' as ComputeMode,
+    t('settings.general.application.hardwareAcceleration.saveError'),
+  );
 
   useEffect(() => {
     loadPreferences();
@@ -84,71 +156,6 @@ export function PreferenceSettings() {
           : 'settings.general.application.autostart.disableError'),
         { description: error instanceof Error ? error.message : String(error), duration: 4000 },
       );
-    }
-  };
-
-  // Read the stored choice when the settings open (Rust applies it on the
-  // next start; the switch always mirrors the store).
-  useEffect(() => {
-    let cancelled = false;
-    loadShowWindowOnStart()
-      .then((value) => {
-        if (!cancelled) setShowWindowOnStart(value);
-      })
-      .catch((error) => {
-        console.error('Failed to read show-window-on-start preference:', error);
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  // Read the stored compute mode when the settings open (the three engines
-  // read the same key at their next run; the select always mirrors the
-  // store).
-  useEffect(() => {
-    let cancelled = false;
-    loadComputeMode()
-      .then((mode) => {
-        if (!cancelled) setComputeMode(mode);
-      })
-      .catch((error) => {
-        console.error('Failed to read compute-mode preference:', error);
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  const handleShowWindowToggle = async (enabled: boolean) => {
-    // Apply immediately (no Save button); on a store-write failure revert to
-    // the stored value and surface a localized warning toast.
-    setShowWindowOnStart(enabled);
-    try {
-      await saveShowWindowOnStart(enabled);
-    } catch (error) {
-      console.error('Failed to save show-window-on-start preference:', error);
-      setShowWindowOnStart(!enabled);
-      toast.error(t('settings.general.application.showWindow.saveError'), {
-        description: error instanceof Error ? error.message : String(error),
-        duration: 4000,
-      });
-    }
-  };
-
-  const handleComputeModeChange = async (mode: ComputeMode) => {
-    // Apply immediately (no Save button); on a store-write failure revert to
-    // the stored mode and surface a localized error toast. The engines pick
-    // the new mode up on their next run (the shared Rust reader reads the
-    // `compute_mode` key of preferences.json — app launch settings
-    // ticket 04).
-    const previous = computeMode;
-    setComputeMode(mode);
-    try {
-      await saveComputeMode(mode);
-    } catch (error) {
-      console.error('Failed to save compute-mode preference:', error);
-      setComputeMode(previous);
-      toast.error(t('settings.general.application.hardwareAcceleration.saveError'), {
-        description: error instanceof Error ? error.message : String(error),
-        duration: 4000,
-      });
     }
   };
 
@@ -267,7 +274,7 @@ export function PreferenceSettings() {
           <Switch
             data-testid="show-window-switch"
             checked={showWindowOnStart}
-            onCheckedChange={handleShowWindowToggle}
+            onCheckedChange={(enabled) => { void updateShowWindowOnStart(enabled); }}
           />
         </div>
         <div className="flex items-center justify-between gap-6 mt-4 pt-4 border-t border-border">
@@ -280,7 +287,7 @@ export function PreferenceSettings() {
           <Select
             value={computeMode}
             onValueChange={(value) => {
-              void handleComputeModeChange(value as ComputeMode);
+              void updateComputeMode(value as ComputeMode);
             }}
           >
             <SelectTrigger className="w-56" data-testid="compute-mode-select">
