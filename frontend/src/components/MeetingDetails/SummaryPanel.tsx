@@ -13,7 +13,6 @@ import { useEffect, useRef, useState, RefObject } from 'react';
 import { toast } from 'sonner';
 import { Languages, ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
 import { useRecentLanguages } from '@/hooks/useRecentLanguages';
@@ -316,18 +315,17 @@ export function SummaryPanel({
           onOpenModelSettings={onOpenModelSettings}
           languageSlot={transcripts.length > 0 || hasSummary ? languageSlot : undefined}
           findSlot={findButton}
+          // Copy/export live in one menu behind the Export trigger, as the
+          // group's last button — one seamless row, no divider (mirrored by
+          // the transcript toolbar).
+          updaterSlot={hasSummary && !isSummaryLoading ? (
+            <SummaryUpdaterButtonGroup
+              onCopy={onCopySummary}
+              onExport={onExportSummary}
+            />
+          ) : undefined}
         />
       </div>
-
-      {hasSummary && !isSummaryLoading && (
-        <div className="flex flex-shrink-0 items-center gap-2">
-          <Separator orientation="vertical" className="self-stretch" />
-          <SummaryUpdaterButtonGroup
-            onCopy={onCopySummary}
-            onExport={onExportSummary}
-          />
-        </div>
-      )}
     </div>
   );
   const toolbarInBar = usePanelToolbar(buttonRow);

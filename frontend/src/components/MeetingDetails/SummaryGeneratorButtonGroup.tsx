@@ -26,6 +26,11 @@ interface SummaryGeneratorButtonGroupProps {
   languageSlot?: ReactNode;
   /** The find & replace button, rendered between Generate and the language slot. */
   findSlot?: ReactNode;
+  /**
+   * The copy/export menu (SummaryUpdaterButtonGroup), rendered as the group's
+   * last button so every summary action sits in one seamless row (no divider).
+   */
+  updaterSlot?: ReactNode;
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
   onSaveModelConfig: (config?: ModelConfig) => Promise<void>;
@@ -58,7 +63,8 @@ export function SummaryGeneratorButtonGroup({
   isModelConfigLoading = false,
   onOpenModelSettings,
   languageSlot,
-  findSlot
+  findSlot,
+  updaterSlot,
 }: SummaryGeneratorButtonGroupProps) {
   const { t } = useTranslation();
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
@@ -82,8 +88,10 @@ export function SummaryGeneratorButtonGroup({
 
   if (!hasTranscripts) {
     // Without transcripts the generation controls hide, but the find button
-    // (it searches the summary, not the transcript) stays available.
-    return findSlot ? <ButtonGroup>{findSlot}</ButtonGroup> : null;
+    // (it searches the summary, not the transcript) and the export menu (a
+    // saved summary may outlive its transcripts) stay available.
+    if (!findSlot && !updaterSlot) return null;
+    return <ButtonGroup>{findSlot}{updaterSlot}</ButtonGroup>;
   }
 
   const isGenerating = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
@@ -199,6 +207,8 @@ export function SummaryGeneratorButtonGroup({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+
+      {updaterSlot}
     </ButtonGroup>
   );
 }

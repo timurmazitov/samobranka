@@ -40,8 +40,9 @@ export function usePanelToolbar(node: ReactNode): boolean {
 
 /**
  * Shared min-width of the two mode button groups (transcript actions and the
- * summary generator) rendered into the toolbar bar. Pinning both groups to the
- * same width keeps the divider and the Export menu from jumping sideways
+ * summary generator) rendered into the toolbar bar. Each group is one
+ * seamless row (the Export menu is its last button, no divider), and pinning
+ * both groups to the same width keeps their buttons from jumping sideways
  * when the user switches «Транскрипт / Конспект». The pinned value is the
  * requested 497px for the transcript group and applies only from the 40rem
  * container breakpoint up, where both groups show full labels; below it the

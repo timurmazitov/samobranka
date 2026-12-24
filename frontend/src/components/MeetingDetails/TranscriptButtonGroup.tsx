@@ -9,7 +9,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Separator } from '@/components/ui/separator';
 import { TOOLBAR_MODE_GROUP_MIN_WIDTH } from './panel-toolbar';
 import { ChevronDown, Copy, Download, RefreshCw, Search, SquareCheck, Users } from 'lucide-react';
 import { RetranscribeDialog } from './RetranscribeDialog';
@@ -142,42 +141,35 @@ export function TranscriptButtonGroup({
             <span className="hidden @[22rem]:inline">{t('transcript.selectMode')}</span>
           </Button>
         )}
+        {/* Copy/export live in one menu behind the Export trigger, as the
+            group's last button — one seamless row, no divider (mirrored by
+            the summary toolbar's updater slot). */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="px-2 @[22rem]:px-3"
+              disabled={transcriptCount === 0}
+              title={transcriptCount === 0 ? t('transcript.noTranscript') : t('transcript.exportTitle')}
+            >
+              <Download />
+              <span className="hidden @[22rem]:inline">{t('transcript.exportButton')}</span>
+              <ChevronDown />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => { onCopyTranscript(); }}>
+              <Copy />
+              <span>{t('common.copyToClipboard')}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { onExportTranscript(); }}>
+              <Download />
+              <span>{t('common.exportAsMarkdown')}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </ButtonGroup>
-
-      {/* Copy/export live in one menu behind the Export trigger, in their own
-          group behind a divider, mirroring the summary toolbar (SummaryPanel's
-          Separator between the two groups). */}
-      <div className="flex flex-shrink-0 items-center gap-2">
-        <Separator orientation="vertical" className="self-stretch" />
-
-        <ButtonGroup>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="px-2 @[22rem]:px-3"
-                disabled={transcriptCount === 0}
-                title={transcriptCount === 0 ? t('transcript.noTranscript') : t('transcript.exportTitle')}
-              >
-                <Download />
-                <span className="hidden @[22rem]:inline">{t('transcript.exportButton')}</span>
-                <ChevronDown />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => { onCopyTranscript(); }}>
-                <Copy />
-                <span>{t('common.copyToClipboard')}</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { onExportTranscript(); }}>
-                <Download />
-                <span>{t('common.exportAsMarkdown')}</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </ButtonGroup>
-      </div>
 
       <SpeakersPanel
         open={showSpeakersPanel}
