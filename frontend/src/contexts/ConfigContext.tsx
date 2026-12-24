@@ -198,10 +198,12 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
           setTranscriptModelConfig({
             // The repository soft-migrates removed providers on read; the
             // fallback for an empty value is the same transcribe.cpp pair.
+            // The «режим вычислений» no longer belongs here (app launch
+            // settings ticket 04): it is the `compute_mode` key of
+            // preferences.json, read through the launch bridge.
             provider: config.provider || 'transcribeCpp',
             model: config.model || DEFAULT_TRANSCRIBE_CPP_MODEL,
             apiKey: config.apiKey || null,
-            transcribeBackend: config.transcribeBackend ?? 'auto',
           });
         }
       } catch (error) {

@@ -46,3 +46,13 @@ test('the store file and the show-window key match the frontend bridge', () => {
   expect(tsConst('STORE_FILE', bridge)).toBe('preferences.json');
   expect(tsConst('SHOW_WINDOW_KEY', bridge)).toBe('show_window_on_start');
 });
+
+test('the compute-mode key matches the frontend bridge', () => {
+  // App launch settings ticket 04: Rust's shared compute-mode reader resolves
+  // `compute_mode` from `preferences.json`; the frontend bridge is the only
+  // writer. A silent rename on either side would pin the engines to 'auto'.
+  expect(rustConst('COMPUTE_MODE_KEY')).toBe(tsConst('COMPUTE_MODE_KEY', bridge));
+  // The literal itself is pinned, so a symmetric rename on BOTH sides still
+  // fails here.
+  expect(tsConst('COMPUTE_MODE_KEY', bridge)).toBe('compute_mode');
+});

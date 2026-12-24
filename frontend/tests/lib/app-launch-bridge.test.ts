@@ -96,3 +96,42 @@ test('load falls back to showing the window when the store is unreadable', async
   loadThrows = true;
   expect(await bridge.loadShowWindowOnStart()).toBe(true);
 });
+
+// ---- compute mode («режим вычислений»), app launch settings ticket 04 -----
+
+test('the compute-mode key is written and flushed on save', async () => {
+  await bridge.saveComputeMode('vulkan');
+
+  expect(storeRecord.sets).toEqual([['compute_mode', 'vulkan']]);
+  // `save()` must run: autoSave is off, so without the flush Rust would
+  // read the stale file on the next start.
+  expect(storeRecord.saves).toBe(1);
+
+  await bridge.saveComputeMode('auto');
+  expect(storeRecord.sets.at(-1)).toEqual(['compute_mode', 'auto']);
+});
+
+test('load reports the stored compute mode', async () => {
+  for (const mode of ['auto', 'vulkan', 'cpu'] as const) {
+    storeRecord.data.set('compute_mode', mode);
+    expect(await bridge.loadComputeMode()).toBe(mode);
+  }
+});
+
+test('load defaults compute mode to auto for absent or garbage values', async () => {
+  // Absent key — factory default, matching the Rust resolver.
+  expect(await bridge.loadComputeMode()).toBe('auto');
+
+  // Non-exact strings and non-strings from a hand-edited file fall back to
+  // 'auto', so the UI never disagrees with what Rust will apply: the store
+  // contract is the exact tokens, not the transcript column's lenient parse.
+  for (const garbage of ['Vulkan', ' auto', 42, null, { mode: 'vulkan' }]) {
+    storeRecord.data.set('compute_mode', garbage);
+    expect(await bridge.loadComputeMode()).toBe('auto');
+  }
+});
+
+test('load falls back to auto when the store is unreadable', async () => {
+  loadThrows = true;
+  expect(await bridge.loadComputeMode()).toBe('auto');
+});

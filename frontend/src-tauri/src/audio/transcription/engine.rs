@@ -84,7 +84,6 @@ pub async fn validate_transcription_model_ready<R: Runtime>(
                     provider: TRANSCRIBE_CPP_PROVIDER.to_string(),
                     model: crate::config::DEFAULT_TRANSCRIBE_CPP_MODEL.to_string(),
                     api_key: None,
-                    transcribe_backend: None,
                 }
             }
             Err(e) => {
@@ -96,7 +95,6 @@ pub async fn validate_transcription_model_ready<R: Runtime>(
                     provider: TRANSCRIBE_CPP_PROVIDER.to_string(),
                     model: crate::config::DEFAULT_TRANSCRIBE_CPP_MODEL.to_string(),
                     api_key: None,
-                    transcribe_backend: None,
                 }
             }
         };
@@ -181,7 +179,6 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     provider: TRANSCRIBE_CPP_PROVIDER.to_string(),
                     model: crate::config::DEFAULT_TRANSCRIBE_CPP_MODEL.to_string(),
                     api_key: None,
-                    transcribe_backend: None,
                 }
             }
             Err(e) => {
@@ -193,7 +190,6 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     provider: TRANSCRIBE_CPP_PROVIDER.to_string(),
                     model: crate::config::DEFAULT_TRANSCRIBE_CPP_MODEL.to_string(),
                     api_key: None,
-                    transcribe_backend: None,
                 }
             }
         };
@@ -247,8 +243,8 @@ pub async fn get_or_init_transcribe_cpp_provider<R: Runtime>(
 /// different model would defeat the comparison the user is making — and a
 /// cached provider is reused only when it already runs that model.
 ///
-/// The compute mode (GLOSSARY: «режим вычислений», the saved
-/// `transcribeBackend` column) travels to the native load; a cached provider
+/// The compute mode (GLOSSARY: «режим вычислений», the `compute_mode` key
+/// of `preferences.json`) travels to the native load; a cached provider
 /// is reloaded when the saved mode changed, exactly like a model change.
 pub async fn get_or_init_transcribe_cpp_provider_with_model<R: Runtime>(
     app: &AppHandle<R>,
@@ -467,24 +463,20 @@ pub async fn get_or_init_transcribe_cpp_provider_for_batch<R: Runtime>(
     get_or_init_transcribe_cpp_provider_with_model(app, Some(model)).await
 }
 
-/// The saved transcribe.cpp compute mode ("Авто / Vulkan / CPU"), read through
-/// the same transcript config the model comes from. Absent, unreadable or
-/// unknown values mean Auto, matching the column's schema default.
+/// The saved compute mode («режим вычислений»), read from the
+/// `compute_mode` key of `preferences.json` — the same store path the theme
+/// and launch visibility use (app launch settings ticket 04). Absent,
+/// unreadable or unknown values mean Auto; the read is an in-memory cache
+/// hit (the store plugin caches the file per process), so it never blocks.
+/// The historic `transcribeBackend` transcript-config column is no longer
+/// consulted.
 ///
-/// Provider-agnostic: the diarization pass reads the same setting through this
-/// reader, so both engines follow one «режим вычислений».
+/// Provider-agnostic: the diarization pass and the BuiltInAI summary read
+/// the same setting through this reader, so all three engines follow one
+/// «режим вычислений».
 pub(crate) async fn saved_transcribe_cpp_compute_mode<R: Runtime>(
     app: &AppHandle<R>,
 ) -> crate::transcribe_cpp_engine::backend::ComputeMode {
-    use crate::transcribe_cpp_engine::backend::ComputeMode;
-    match crate::api::api::api_get_transcript_config(app.clone(), app.clone().state(), None).await
-    {
-        Ok(Some(config)) => ComputeMode::parse(config.transcribe_backend.as_deref()),
-        Ok(None) => ComputeMode::Auto,
-        Err(e) => {
-            warn!("⚠️ Failed to read the transcribeBackend setting, using auto: {}", e);
-            ComputeMode::Auto
-        }
-    }
+    crate::startup::saved_compute_mode(app)
 }
 

@@ -80,7 +80,8 @@
           "description": "Applies to transcription, speaker diarization, and summary generation; takes effect from the next recording, diarization pass, or summary generation.",
           "auto": "Auto",
           "vulkan": "Vulkan (GPU)",
-          "cpu": "CPU"
+          "cpu": "CPU",
+          "saveError": "Failed to save the setting"
         }
       },
       "storage": {

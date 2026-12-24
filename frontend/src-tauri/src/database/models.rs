@@ -167,11 +167,13 @@ pub struct TranscriptSetting {
     #[sqlx(rename = "openaiApiKey")]
     #[serde(rename = "openaiApiKey")]
     pub openai_api_key: Option<String>,
-    /// Transcribe.cpp compute mode ("auto" | "vulkan" | "cpu"). The column is
-    /// NOT NULL DEFAULT 'auto' (migration), so real rows always read back a
-    /// token; `None` only happens on hand-built schemas without the column
-    /// and means Auto, exactly like an unknown token read through
-    /// [`crate::transcribe_cpp_engine::backend::ComputeMode::parse`].
+    /// Legacy Transcribe.cpp compute-mode column ("auto" | "vulkan" | "cpu").
+    /// Since app launch settings ticket 04 the «режим вычислений» source of
+    /// truth is the `compute_mode` key of `preferences.json`
+    /// (`crate::startup::saved_compute_mode`); this column stays in the
+    /// schema without a migration (NOT NULL DEFAULT 'auto') and is never
+    /// read as the mode. `None` only happens on hand-built schemas without
+    /// the column.
     #[sqlx(rename = "transcribeBackend", default)]
     #[serde(rename = "transcribeBackend", default)]
     pub transcribe_backend: Option<String>,

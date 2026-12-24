@@ -56,20 +56,9 @@ mock.module('../../src/components/AppLanguageSelector', () => ({
 }));
 
 // The notification/storage cards load through the config context; this suite
-// only needs PreferenceSettings to render past its loading gates. The
-// transcript config is scripted here too: app launch settings ticket 03 moved
-// the shared «режим вычислений» control into this card, and it reads and
-// writes the mode through the same ConfigContext `transcribeBackend` path the
-// Transcription-tab control used (storage unchanged — the transcript config).
-let transcriptModelConfig: {
-  provider: 'transcribeCpp';
-  model: string;
-  apiKey: null;
-  transcribeBackend?: 'auto' | 'vulkan' | 'cpu';
-} = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
-const setTranscriptModelConfig = mock(
-  (config: typeof transcriptModelConfig) => { transcriptModelConfig = config; },
-);
+// only needs PreferenceSettings to render past its loading gates. App launch
+// settings ticket 04 moved the «режим вычислений» storage to the launch
+// bridge, so the card no longer reads or writes the transcript config at all.
 mock.module('../../src/contexts/ConfigContext', () => ({
   useConfig: () => ({
     notificationSettings: null,
@@ -77,8 +66,6 @@ mock.module('../../src/contexts/ConfigContext', () => ({
     isLoadingPreferences: false,
     loadPreferences: async () => {},
     updateNotificationSettings: async () => {},
-    transcriptModelConfig,
-    setTranscriptModelConfig,
   }),
 }));
 
@@ -109,13 +96,16 @@ mock.module('../../src/components/ui/select', () => {
   };
 });
 
-// App launch settings ticket 02: the «Показывать окно при запуске» switch
-// writes through the launch bridge (like the app-language bridge, the store
-// seam is mocked at the src/lib boundary). Scripted: stored value + whether
-// the write fails.
+// App launch settings ticket 02/04: the «Показывать окно при запуске» switch
+// and the «Аппаратное ускорение» select write through the launch bridge (like
+// the app-language bridge, the store seam is mocked at the src/lib boundary).
+// Scripted: stored values + whether the writes fail.
 let storedShowWindow = true;
 let failShowWindowSave = false;
 const bridgeCalls: boolean[] = [];
+let storedComputeMode: 'auto' | 'vulkan' | 'cpu' = 'auto';
+let failComputeModeSave = false;
+const computeModeBridgeCalls: string[] = [];
 const originalLaunchBridge = { ...(await import('../../src/lib/app-launch')) };
 mock.module('../../src/lib/app-launch', () => ({
   ...originalLaunchBridge,
@@ -124,6 +114,12 @@ mock.module('../../src/lib/app-launch', () => ({
     bridgeCalls.push(value);
     if (failShowWindowSave) throw new Error('store write refused');
     storedShowWindow = value;
+  },
+  loadComputeMode: async () => storedComputeMode,
+  saveComputeMode: async (mode: 'auto' | 'vulkan' | 'cpu') => {
+    computeModeBridgeCalls.push(mode);
+    if (failComputeModeSave) throw new Error('store write refused');
+    storedComputeMode = mode;
   },
 }));
 
@@ -193,8 +189,9 @@ beforeEach(() => {
   storedShowWindow = true;
   failShowWindowSave = false;
   bridgeCalls.length = 0;
-  transcriptModelConfig = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
-  setTranscriptModelConfig.mockClear();
+  storedComputeMode = 'auto';
+  failComputeModeSave = false;
+  computeModeBridgeCalls.length = 0;
   notify.mockClear();
 });
 
@@ -373,43 +370,56 @@ test('the hardware-acceleration select renders as the card’s third row with th
   );
 });
 
-test('the hardware-acceleration select shows the mode from the config context', async () => {
-  // Absent means 'auto' — the same defaulting the old control used.
-  transcriptModelConfig = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
+test('the hardware-acceleration select shows the mode from the preferences bridge', async () => {
+  // Absent/stored-'auto' is the default (ticket 04: the store key is the
+  // source of truth, no longer the transcript config).
+  storedComputeMode = 'auto';
   await render();
   await act(async () => {});
   expect(hardwareSelect().value).toBe('auto');
 
-  transcriptModelConfig = {
-    provider: 'transcribeCpp', model: 'some-model', apiKey: null, transcribeBackend: 'vulkan',
-  };
+  storedComputeMode = 'vulkan';
   await render();
   await act(async () => {});
   expect(hardwareSelect().value).toBe('vulkan');
 });
 
-test('changing the mode in the card updates it the way the old control did', async () => {
-  transcriptModelConfig = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
+test('changing the mode writes it through the preferences bridge', async () => {
+  storedComputeMode = 'auto';
   await render();
   await act(async () => {});
   invokeCalls.length = 0;
+  computeModeBridgeCalls.length = 0;
 
   await act(async () => { hardwareSelect().onValueChange?.('vulkan'); });
+  await act(async () => {});
 
-  // Same state update as the old Transcription-tab control: the current
-  // config gains the mode.
-  expect(transcriptModelConfig.transcribeBackend).toBe('vulkan');
-  // Same persistence path: the transcript-config save command, with the
-  // provider/model pair and the mode — storage does not change on this
-  // ticket (moving the storage is ticket 04).
-  const saveCall = invokeCalls.find(c => c.command === 'api_save_transcript_config');
-  expect(saveCall).toBeDefined();
-  expect(saveCall!.args).toEqual({
-    provider: 'transcribeCpp',
-    model: 'some-model',
-    apiKey: null,
-    transcribeBackend: 'vulkan',
-  });
+  // The write goes to the single-writer bridge (preferences.json
+  // `compute_mode`), not through a Rust command; the transcript-config
+  // save no longer carries the mode (ticket 04).
+  expect(computeModeBridgeCalls).toEqual(['vulkan']);
+  expect(invokeCalls.every(c => c.command !== 'api_save_transcript_config')).toBe(true);
+  // The select mirrors the new value immediately.
+  expect(hardwareSelect().value).toBe('vulkan');
+});
+
+test('a failed compute-mode write reverts the select and toasts', async () => {
+  storedComputeMode = 'auto';
+  failComputeModeSave = true;
+  await render();
+  await act(async () => {});
+  computeModeBridgeCalls.length = 0;
+
+  await act(async () => { hardwareSelect().onValueChange?.('vulkan'); });
+  await act(async () => {});
+
+  const errorCall = notify.mock.calls.find(
+    args => args[0] === en.settings.general.application!.hardwareAcceleration!.saveError,
+  );
+  expect(errorCall).toBeDefined();
+  // The select is back at the stored value — it never claims a mode the
+  // store refused to keep.
+  expect(hardwareSelect().value).toBe('auto');
 });
 
 test('the hardware-acceleration strings render in Russian from the ru catalog', async () => {

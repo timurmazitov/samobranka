@@ -15,12 +15,6 @@ export interface TranscriptModelProps {
     provider: 'transcribeCpp';
     model: string;
     apiKey?: string | null;
-    /**
-     * Shared compute mode («режим вычислений») for transcription and speaker
-     * diarization: 'auto' | 'vulkan' | 'cpu'. Absent means 'auto' (the
-     * backend column's schema default).
-     */
-    transcribeBackend?: 'auto' | 'vulkan' | 'cpu';
 }
 
 export interface TranscriptSettingsProps {
@@ -45,22 +39,20 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     };
 
     /**
-     * Persist a model selection with the current compute mode attached.
+     * Persist a model selection.
      *
-     * The manager saves the provider/model pair itself; without the mode in
-     * that payload, picking a model would reset the saved «режим вычислений»
-     * to its default. Threading it through keeps the mode stable across model
-     * changes (the backend treats an absent value as 'auto').
+     * The command used to take the shared compute mode («режим вычислений»)
+     * too; since app launch settings ticket 04 the mode lives in
+     * preferences.json (`compute_mode`, written only by the «Приложение»
+     * card's bridge), so the model save carries just the provider/model
+     * pair — and can no longer reset the mode on its way.
      */
     const saveTranscribeCppSelection = async (config: {
         provider: string;
         model: string;
         apiKey: null;
     }) => {
-        await invoke('api_save_transcript_config', {
-            ...config,
-            transcribeBackend: transcriptModelConfig.transcribeBackend ?? 'auto',
-        });
+        await invoke('api_save_transcript_config', config);
     };
 
     return (
@@ -71,10 +63,10 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                      * The shared compute-mode («режим вычислений») control
                      * lived here until app launch settings ticket 03 moved it
                      * to the «Приложение» card on the General tab
-                     * (PreferenceSettings). Only the model tables remain;
-                     * `saveTranscribeCppSelection` still carries the mode so
-                     * picking a model never resets it (its save flow is
-                     * ticket 04's).
+                     * (PreferenceSettings); ticket 04 moved its storage to
+                     * the `compute_mode` key of preferences.json, so the
+                     * model save below can neither reset nor lose the mode.
+                     * Only the model tables remain.
                      */}
                     <TranscribeCppModelManager
                         selectedModel={transcriptModelConfig.model}

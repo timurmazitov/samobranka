@@ -168,7 +168,12 @@ describe('transcription client defaults', () => {
     expect(latest().transcriptModelConfig.model).toBe(DEFAULT_MODEL);
   });
 
-  test('a normalized saved config round-trips unchanged', async () => {
+  test('a normalized saved config round-trips unchanged; the legacy mode field is ignored', async () => {
+    // App launch settings ticket 04: `transcribeBackend` is no longer part of
+    // the transcript config contract — a stale field in the response (an old
+    // server, a hand-crafted payload) must not leak into the client state.
+    // The «режим вычислений» source of truth is the `compute_mode` key of
+    // preferences.json, read through the launch bridge.
     transcriptResponse = {
       provider: 'transcribeCpp',
       model: 'gigaam-v3-ctc-Q8_0',
@@ -179,7 +184,7 @@ describe('transcription client defaults', () => {
 
     expect(latest().transcriptModelConfig.provider).toBe('transcribeCpp');
     expect(latest().transcriptModelConfig.model).toBe('gigaam-v3-ctc-Q8_0');
-    expect(latest().transcriptModelConfig.transcribeBackend).toBe('vulkan');
+    expect(latest().transcriptModelConfig.transcribeBackend).toBeUndefined();
   });
 
   test('the summary model config defaults carry no Whisper model name', async () => {

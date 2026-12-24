@@ -15,7 +15,13 @@ import { invoke } from "@tauri-apps/api/core"
 import { toast } from "sonner"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { AppLanguageSelector } from "./AppLanguageSelector"
-import { loadShowWindowOnStart, saveShowWindowOnStart } from "@/lib/app-launch";
+import {
+  ComputeMode,
+  loadComputeMode,
+  loadShowWindowOnStart,
+  saveComputeMode,
+  saveShowWindowOnStart,
+} from "@/lib/app-launch";
 
 export function PreferenceSettings() {
   const { t } = useTranslation();
@@ -25,8 +31,6 @@ export function PreferenceSettings() {
     isLoadingPreferences,
     loadPreferences,
     updateNotificationSettings,
-    transcriptModelConfig,
-    setTranscriptModelConfig
   } = useConfig();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
@@ -41,6 +45,11 @@ export function PreferenceSettings() {
   // in preferences.json under `show_window_on_start` (default on, written
   // only through the launch bridge).
   const [showWindowOnStart, setShowWindowOnStart] = useState(true);
+  // App launch settings ticket 04: «режим вычислений» (UI title «Аппаратное
+  // ускорение») — stored in preferences.json under `compute_mode` (default
+  // 'auto', written only through the launch bridge; the old transcript-config
+  // `transcribeBackend` value is simply ignored — no migration).
+  const [computeMode, setComputeMode] = useState<ComputeMode>('auto');
 
   useEffect(() => {
     loadPreferences();
@@ -92,26 +101,20 @@ export function PreferenceSettings() {
     return () => { cancelled = true; };
   }, []);
 
-  /**
-   * Persist a compute-mode («режим вычислений») change immediately, alongside
-   * the current provider/model — the same write path the Transcription-tab
-   * control used before ticket 03 moved it here. The UI title
-   * «Аппаратное ускорение» is only a label; storage and behavior stay the
-   * transcript config.
-   */
-  const handleComputeModeChange = async (transcribeBackend: 'auto' | 'vulkan' | 'cpu') => {
-    setTranscriptModelConfig({ ...transcriptModelConfig, transcribeBackend });
-    try {
-      await invoke('api_save_transcript_config', {
-        provider: transcriptModelConfig.provider,
-        model: transcriptModelConfig.model,
-        apiKey: null,
-        transcribeBackend,
+  // Read the stored compute mode when the settings open (the three engines
+  // read the same key at their next run; the select always mirrors the
+  // store).
+  useEffect(() => {
+    let cancelled = false;
+    loadComputeMode()
+      .then((mode) => {
+        if (!cancelled) setComputeMode(mode);
+      })
+      .catch((error) => {
+        console.error('Failed to read compute-mode preference:', error);
       });
-    } catch (error) {
-      console.error('Failed to save transcribe.cpp compute mode:', error);
-    }
-  };
+    return () => { cancelled = true; };
+  }, []);
 
   const handleShowWindowToggle = async (enabled: boolean) => {
     // Apply immediately (no Save button); on a store-write failure revert to
@@ -123,6 +126,26 @@ export function PreferenceSettings() {
       console.error('Failed to save show-window-on-start preference:', error);
       setShowWindowOnStart(!enabled);
       toast.error(t('settings.general.application.showWindow.saveError'), {
+        description: error instanceof Error ? error.message : String(error),
+        duration: 4000,
+      });
+    }
+  };
+
+  const handleComputeModeChange = async (mode: ComputeMode) => {
+    // Apply immediately (no Save button); on a store-write failure revert to
+    // the stored mode and surface a localized error toast. The engines pick
+    // the new mode up on their next run (the shared Rust reader reads the
+    // `compute_mode` key of preferences.json — app launch settings
+    // ticket 04).
+    const previous = computeMode;
+    setComputeMode(mode);
+    try {
+      await saveComputeMode(mode);
+    } catch (error) {
+      console.error('Failed to save compute-mode preference:', error);
+      setComputeMode(previous);
+      toast.error(t('settings.general.application.hardwareAcceleration.saveError'), {
         description: error instanceof Error ? error.message : String(error),
         duration: 4000,
       });
@@ -218,10 +241,11 @@ export function PreferenceSettings() {
       {/* Interface language */}
       <AppLanguageSelector />
 
-      {/* Application Section (app launch settings tickets 01–03). The third
+      {/* Application Section (app launch settings tickets 01–04). The third
           row is the «режим вычислений» control (UI title «Аппаратное
-          ускорение») moved from the Transcription tab; it still reads and
-          writes the shared compute mode through the transcript config. */}
+          ускорение»): ticket 03 moved it here from the Transcription tab and
+          ticket 04 moved its storage to the `compute_mode` key of
+          preferences.json, written only through the launch bridge. */}
       <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
         <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.application.title')}</h3>
         <div className="flex items-center justify-between">
@@ -254,9 +278,9 @@ export function PreferenceSettings() {
             </p>
           </div>
           <Select
-            value={transcriptModelConfig.transcribeBackend ?? 'auto'}
+            value={computeMode}
             onValueChange={(value) => {
-              void handleComputeModeChange(value as 'auto' | 'vulkan' | 'cpu');
+              void handleComputeModeChange(value as ComputeMode);
             }}
           >
             <SelectTrigger className="w-56" data-testid="compute-mode-select">

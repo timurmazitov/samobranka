@@ -21,6 +21,14 @@ pub const PREFERENCES_STORE_FILE: &str = "preferences.json";
 /// `frontend/src/lib/app-launch.ts` (`SHOW_WINDOW_KEY`).
 pub const SHOW_WINDOW_ON_START_KEY: &str = "show_window_on_start";
 
+/// The key the frontend writes the compute mode («режим вычислений») to —
+/// must match `frontend/src/lib/app-launch.ts` (`COMPUTE_MODE_KEY`). The
+/// shared reader used by transcription, diarization and BuiltInAI summary
+/// (`saved_transcribe_cpp_compute_mode`) resolves the mode from this key;
+/// the old `transcribeBackend` transcript-config column is no longer the
+/// source of truth (app launch settings ticket 04, no migration).
+pub const COMPUTE_MODE_KEY: &str = "compute_mode";
+
 /// Extracts the stored choice from the raw `serde_json::Value` the store
 /// holds under [`SHOW_WINDOW_ON_START_KEY`]: only a JSON boolean counts (the
 /// bridge writes `true`/`false`); anything else — an absent key or garbage
@@ -64,6 +72,52 @@ pub fn apply_startup_window_visibility<R: Runtime>(app: &AppHandle<R>) {
             }
         }
         None => log::warn!("startup: main window not found; hidden start not applied"),
+    }
+}
+
+/// Extracts the stored compute mode («режим вычислений») from the raw
+/// `serde_json::Value` the store holds under [`COMPUTE_MODE_KEY`]: only the
+/// exact tokens `auto`/`vulkan`/`cpu` count (the frontend's bridge writes
+/// them verbatim). This is deliberately NOT the lenient
+/// [`crate::transcribe_cpp_engine::backend::ComputeMode::parse`] — that
+/// trim/lowercase leniency belongs to the historic `transcribeBackend`
+/// column, not to the store key. Anything else — an absent key, a
+/// non-string, or an unknown string from a hand-edited file — reads as
+/// Auto, so a broken compute-mode read never breaks an engine.
+pub fn stored_compute_mode(raw: Option<Value>) -> crate::transcribe_cpp_engine::backend::ComputeMode {
+    use crate::transcribe_cpp_engine::backend::ComputeMode;
+    match raw.and_then(|v| v.as_str().map(str::to_owned)) {
+        Some(ref v) if v == "vulkan" => ComputeMode::Vulkan,
+        Some(ref v) if v == "cpu" => ComputeMode::Cpu,
+        // "auto", absent, and all garbage land here.
+        _ => ComputeMode::Auto,
+    }
+}
+
+/// Reads the compute mode from the `compute_mode` key of
+/// `preferences.json` — the same store path [`apply_startup_theme`] and
+/// [`apply_startup_window_visibility`] use. The single shared reader for
+/// transcription, diarization and BuiltInAI summary calls this (app launch
+/// settings ticket 04); the transcript-config `transcribeBackend` column is
+/// no longer consulted. The read is cheap (the plugin caches the file in
+/// memory, like the theme read), so it never blocks an audio callback or an
+/// async task. A store that cannot be opened, an absent key, or garbage all
+/// mean Auto.
+///
+/// [`apply_startup_theme`]: crate::theme::apply_startup_theme
+pub fn saved_compute_mode<R: Runtime>(
+    app: &AppHandle<R>,
+) -> crate::transcribe_cpp_engine::backend::ComputeMode {
+    use tauri_plugin_store::StoreExt;
+
+    match app.store(PREFERENCES_STORE_FILE) {
+        Ok(store) => stored_compute_mode(store.get(COMPUTE_MODE_KEY)),
+        Err(e) => {
+            log::warn!(
+                "startup: failed to open {PREFERENCES_STORE_FILE} for {COMPUTE_MODE_KEY}: {e}; using auto"
+            );
+            crate::transcribe_cpp_engine::backend::ComputeMode::Auto
+        }
     }
 }
 
@@ -128,5 +182,67 @@ mod tests {
 
         store.set(SHOW_WINDOW_ON_START_KEY, serde_json::json!("false"));
         apply_startup_window_visibility(app.handle()); // corrupt value -> show
+    }
+
+    // ---- compute mode («режим вычислений») from preferences.json -----------
+
+    #[test]
+    fn stored_compute_mode_requires_exact_tokens() {
+        // The store hands the raw `serde_json::Value` for `compute_mode`;
+        // only the exact tokens "auto"/"vulkan"/"cpu" are a stored choice
+        // (the frontend's bridge writes them verbatim). Deliberately NOT the
+        // lenient `ComputeMode::parse` — the transcript-config column's
+        // historic trim/lowercase does not apply to the store key. Anything
+        // else — an absent key, a string/number/object/null from a
+        // hand-edited file — reads as Auto (the spec default), so a broken
+        // compute-mode read never takes an engine down.
+        use crate::transcribe_cpp_engine::backend::ComputeMode;
+        use serde_json::json;
+
+        assert_eq!(stored_compute_mode(Some(json!("auto"))), ComputeMode::Auto);
+        assert_eq!(stored_compute_mode(Some(json!("vulkan"))), ComputeMode::Vulkan);
+        assert_eq!(stored_compute_mode(Some(json!("cpu"))), ComputeMode::Cpu);
+
+        // Non-exact strings: the lenient parser's inputs must NOT resolve.
+        assert_eq!(stored_compute_mode(Some(json!("Vulkan"))), ComputeMode::Auto);
+        assert_eq!(stored_compute_mode(Some(json!(" auto"))), ComputeMode::Auto);
+        assert_eq!(stored_compute_mode(Some(json!("CPU"))), ComputeMode::Auto);
+        assert_eq!(stored_compute_mode(Some(json!("gpu"))), ComputeMode::Auto);
+
+        // Non-string JSON and an absent key all mean Auto.
+        assert_eq!(stored_compute_mode(Some(json!(42))), ComputeMode::Auto);
+        assert_eq!(stored_compute_mode(Some(json!(null))), ComputeMode::Auto);
+        assert_eq!(
+            stored_compute_mode(Some(json!({"mode": "vulkan"}))),
+            ComputeMode::Auto
+        );
+        assert_eq!(stored_compute_mode(None), ComputeMode::Auto);
+    }
+
+    #[test]
+    fn saved_compute_mode_reads_the_store_and_never_panics() {
+        // The shared reader used by transcription, diarization and the
+        // BuiltInAI summary: it must resolve the stored token through the
+        // same store path as the theme, and an absent/garbage value — or a
+        // store read that goes wrong — must fall back to Auto without
+        // panicking, never breaking an engine on the way.
+        use crate::transcribe_cpp_engine::backend::ComputeMode;
+        use tauri_plugin_store::StoreExt;
+
+        let app = mock_app_with_store();
+        assert_eq!(saved_compute_mode(app.handle()), ComputeMode::Auto); // absent key
+
+        let store = app.store(PREFERENCES_STORE_FILE).expect("store opens");
+        store.set(COMPUTE_MODE_KEY, serde_json::json!("vulkan"));
+        assert_eq!(saved_compute_mode(app.handle()), ComputeMode::Vulkan);
+
+        store.set(COMPUTE_MODE_KEY, serde_json::json!("cpu"));
+        assert_eq!(saved_compute_mode(app.handle()), ComputeMode::Cpu);
+
+        store.set(COMPUTE_MODE_KEY, serde_json::json!("Vulkan"));
+        assert_eq!(saved_compute_mode(app.handle()), ComputeMode::Auto); // not exact -> Auto
+
+        store.set(COMPUTE_MODE_KEY, serde_json::json!(null));
+        assert_eq!(saved_compute_mode(app.handle()), ComputeMode::Auto); // corrupt -> Auto
     }
 }

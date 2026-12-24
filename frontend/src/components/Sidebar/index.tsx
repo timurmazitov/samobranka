@@ -175,19 +175,18 @@ const Sidebar: React.FC = () => {
       const payload = {
         provider: configToSave.provider,
         model: configToSave.model,
-        apiKey: configToSave.apiKey ?? null,
-        // Carry the saved compute mode: the backend normalizes an absent
-        // value to 'auto', so omitting it here would silently reset the
-        // user's transcribe.cpp mode on any sidebar save.
-        transcribeBackend: configToSave.transcribeBackend ?? 'auto'
+        apiKey: configToSave.apiKey ?? null
       };
       console.log('Saving transcript config with payload:', payload);
 
+      // The compute mode («режим вычислений») no longer travels with this
+      // save (app launch settings ticket 04): it is the `compute_mode` key
+      // of preferences.json, written only by the «Приложение» card's
+      // bridge, so a sidebar save can neither reset nor lose the mode.
       await invoke('api_save_transcript_config', {
         provider: payload.provider,
         model: payload.model,
         apiKey: payload.apiKey,
-        transcribeBackend: payload.transcribeBackend,
       });
 
 

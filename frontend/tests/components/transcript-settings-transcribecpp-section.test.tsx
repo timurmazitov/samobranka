@@ -111,7 +111,7 @@ const settingsModule: typeof import('../../src/components/TranscriptSettings') =
 const { TranscriptSettings } = settingsModule;
 
 let renderer: ReactTestRenderer | undefined;
-let savedConfig: { provider: string; model: string; transcribeBackend?: string } | undefined;
+let savedConfig: { provider: string; model: string } | undefined;
 
 afterEach(async () => {
   if (renderer) await act(async () => renderer!.unmount());
@@ -122,14 +122,11 @@ afterEach(async () => {
   invokeCalls.length = 0;
 });
 
-async function render(
-  model = 'some-model',
-  transcribeBackend?: 'auto' | 'vulkan' | 'cpu',
-) {
+async function render(model = 'some-model') {
   await act(async () => {
     renderer = create(
       <TranscriptSettings
-        transcriptModelConfig={{ provider: 'transcribeCpp', model, transcribeBackend }}
+        transcriptModelConfig={{ provider: 'transcribeCpp', model }}
         setTranscriptModelConfig={config => { savedConfig = config; }}
       />,
     );
@@ -186,8 +183,12 @@ test('the compute-mode block is gone: no dropdown is left on the tab', async () 
   );
 });
 
-test('the manager autoSave carries the saved mode so a model change keeps it', async () => {
-  await render('parakeet-ultra-Q8_0', 'vulkan');
+test('the manager autoSave saves the model alone: the mode no longer rides along', async () => {
+  // App launch settings ticket 04: the compute mode lives in
+  // preferences.json (`compute_mode`) and is written only by the
+  // «Приложение» card; the transcript-config save neither carries nor can
+  // reset it, so picking a model can never lose the user's mode.
+  await render('parakeet-ultra-Q8_0');
 
   const [transcription] = managerRenders.filter(props => props.manager === 'transcribeCpp');
   const saveSelection = transcription!.saveSelection as (config: {
@@ -205,12 +206,9 @@ test('the manager autoSave carries the saved mode so a model change keeps it', a
     call => call.command === 'api_save_transcript_config',
   );
   expect(saveCall).toBeDefined();
-  // The model payload from the manager gains the current mode: selecting a
-  // model must not reset the user's «режим вычислений».
   expect(saveCall!.args).toEqual({
     provider: 'transcribeCpp',
     model: 'gigaam-v3-ctc-Q8_0',
     apiKey: null,
-    transcribeBackend: 'vulkan',
   });
 });

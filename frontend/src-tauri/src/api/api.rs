@@ -110,10 +110,6 @@ pub struct TranscriptConfig {
     pub model: String,
     #[serde(rename = "apiKey")]
     pub api_key: Option<String>,
-    /// Transcribe.cpp compute mode ("auto" | "vulkan" | "cpu"); absent means
-    /// Auto. Only meaningful for the transcribeCpp provider.
-    #[serde(rename = "transcribeBackend", default)]
-    pub transcribe_backend: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -122,10 +118,6 @@ pub struct SaveTranscriptConfigRequest {
     pub model: String,
     #[serde(rename = "apiKey")]
     pub api_key: Option<String>,
-    /// Transcribe.cpp compute mode; absent or invalid means "auto"
-    /// (normalized in `api_save_transcript_config`).
-    #[serde(rename = "transcribeBackend", default)]
-    pub transcribe_backend: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -766,19 +758,17 @@ pub async fn api_get_transcript_config<R: Runtime>(
                     } else {
                         config.model
                     };
-                    // Normalize the compute-mode token so the settings UI and
-                    // the dispatcher agree on one canonical value; an unknown
-                    // or absent value reads as Auto.
-                    let transcribe_backend = crate::transcribe_cpp_engine::backend::ComputeMode::parse(
-                        config.transcribe_backend.as_deref(),
-                    )
-                    .as_str()
-                    .to_string();
+                    // The compute mode («режим вычислений») no longer
+                    // travels with the transcript config: app launch
+                    // settings ticket 04 moved it to the `compute_mode` key
+                    // of `preferences.json`, read by
+                    // `startup::saved_compute_mode`. The retired
+                    // `transcribeBackend` column stays in the schema
+                    // (NOT NULL, no migration) but is never reported.
                     Ok(Some(TranscriptConfig {
                         provider: config.provider,
                         model,
                         api_key,
-                        transcribe_backend: Some(transcribe_backend),
                     }))
                 }
                 Err(e) => {
@@ -797,11 +787,6 @@ pub async fn api_get_transcript_config<R: Runtime>(
                 provider: crate::audio::transcription::engine::TRANSCRIBE_CPP_PROVIDER.to_string(),
                 model: crate::config::DEFAULT_TRANSCRIBE_CPP_MODEL.to_string(),
                 api_key: None,
-                transcribe_backend: Some(
-                    crate::transcribe_cpp_engine::backend::ComputeMode::Auto
-                        .as_str()
-                        .to_string(),
-                ),
             }))
         }
         Err(e) => {
@@ -818,21 +803,18 @@ pub async fn api_save_transcript_config<R: Runtime>(
     provider: String,
     model: String,
     api_key: Option<String>,
-    transcribe_backend: Option<String>,
     _auth_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    // The compute mode travels with the same save as provider/model. An
-    // absent or invalid value normalizes to 'auto', the column's default, so
-    // older clients (and saves from other providers) never lose the setting
-    // semantics.
-    let transcribe_backend =
-        crate::transcribe_cpp_engine::backend::ComputeMode::parse(transcribe_backend.as_deref())
-            .as_str();
+    // The compute mode («режим вычислений») no longer travels with this
+    // save (app launch settings ticket 04): it lives under the
+    // `compute_mode` key of `preferences.json`, written only by the
+    // frontend launch bridge. The NOT NULL `transcribeBackend` column stays
+    // in the schema without a migration, so the repository save still
+    // receives the schema default.
     log_info!(
-        "Transcript config save requested; provider={}, model={}, transcribeBackend={}",
+        "Transcript config save requested; provider={}, model={}",
         provider,
-        model,
-        transcribe_backend
+        model
     );
     let pool = state.db_manager.pool();
 
@@ -840,7 +822,7 @@ pub async fn api_save_transcript_config<R: Runtime>(
         pool,
         &provider,
         &model,
-        transcribe_backend,
+        crate::transcribe_cpp_engine::backend::ComputeMode::Auto.as_str(),
     )
     .await
     {
@@ -1785,6 +1767,95 @@ pub async fn api_test_custom_openai_connection<R: Runtime>(
                 Err(format!("Connection failed: {}", error))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod transcript_config_compute_mode_tests {
+    //! App launch settings ticket 04: the compute mode («режим вычислений»)
+    //! moved to `preferences.json` (the `compute_mode` key read by
+    //! `startup::saved_compute_mode`). The transcript-config commands are no
+    //! longer its source: the save command does not accept a mode at all,
+    //! and the read command does not report one. The NOT NULL column stays
+    //! in the schema, so the repository save still receives the schema
+    //! default.
+
+    use super::{api_get_transcript_config, api_save_transcript_config};
+    use crate::database::manager::DatabaseManager;
+    use crate::database::repositories::setting::SettingsRepository;
+    use crate::state::AppState;
+    use tauri::Manager;
+
+    async fn app_with_db() -> (
+        tempfile::TempDir,
+        tauri::App<tauri::test::MockRuntime>,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir for the test database");
+        let db_path = dir.path().join("test.sqlite").to_string_lossy().to_string();
+        let db_manager = DatabaseManager::new(&db_path, &db_path)
+            .await
+            .expect("migrated test database");
+        let app = tauri::test::mock_app();
+        app.manage(AppState { db_manager });
+        (dir, app)
+    }
+
+    #[tokio::test]
+    async fn the_save_command_takes_no_mode_and_keeps_the_column_default() {
+        // The command signature has no mode argument; the NOT NULL column is
+        // still written with its schema default through the repository, so
+        // no migration is needed and nothing outside the schema changes.
+        let (_dir, app) = app_with_db().await;
+        api_save_transcript_config(
+            app.handle().clone(),
+            app.state(),
+            "transcribeCpp".to_string(),
+            "parakeet-ultra-Q8_0".to_string(),
+            None,
+            None,
+        )
+        .await
+        .expect("config saved");
+
+        let state = app.state::<AppState>();
+        let pool = state.db_manager.pool();
+        let row = SettingsRepository::get_transcript_config(pool)
+            .await
+            .unwrap()
+            .expect("row stored");
+        assert_eq!(row.provider, "transcribeCpp");
+        assert_eq!(row.model, "parakeet-ultra-Q8_0");
+        assert_eq!(
+            row.transcribe_backend.as_deref(),
+            Some("auto"),
+            "the retired column keeps its schema default; the mode no longer travels with this save"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_read_command_no_longer_reports_a_mode() {
+        // The column may still hold a legacy value; the read command must
+        // not surface it, so no client can mistake it for the source of
+        // truth again. The serialized payload has no `transcribeBackend`
+        // key at all.
+        let (_dir, app) = app_with_db().await;
+        let state = app.state::<AppState>();
+        let pool = state.db_manager.pool();
+        SettingsRepository::save_transcript_config(pool, "transcribeCpp", "some-model", "vulkan")
+            .await
+            .unwrap();
+
+        let config = api_get_transcript_config(app.handle().clone(), app.state(), None)
+            .await
+            .unwrap()
+            .expect("default config returned");
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["provider"], "transcribeCpp");
+        assert_eq!(json["model"], "some-model");
+        assert!(
+            json.get("transcribeBackend").is_none(),
+            "the mode is no longer this command's to report: {json}"
+        );
     }
 }
 
