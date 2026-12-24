@@ -146,6 +146,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y minisign
 
+      - name: Download release notes
+        if: steps.updater.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release-id }}
+        run: |
+          set -euo pipefail
+          # The changelog the update dialog shows is the release body, read at
+          # the last moment before the manifest is built so edits made to the
+          # draft are picked up. A failed read must not block the release: the
+          # manifest keeps empty notes and the dialog simply shows no changelog.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '.body' > release-assets/release-notes.md \
+            && [ -s release-assets/release-notes.md ]; then
+            echo "ok: release notes captured for latest.json"
+          else
+            rm -f release-assets/release-notes.md
+            echo "::warning::release body unavailable: latest.json will carry empty notes"
+          fi
+
       - name: Validate release assets
         env:
           VERSION: ${{ needs.create-release.outputs.version }}
@@ -154,6 +173,9 @@ jobs:
           args=()
           if [ "${{ steps.updater.outputs.enabled }}" = "true" ]; then
             args+=(--public-key release-assets/public.key)
+            if [ -f release-assets/release-notes.md ]; then
+              args+=(--notes-file release-assets/release-notes.md)
+            fi
           fi
           python3 scripts/check-release-assets.py release-assets "$VERSION" "$GITHUB_REPOSITORY" ${args[@]+"${args[@]}"}
 

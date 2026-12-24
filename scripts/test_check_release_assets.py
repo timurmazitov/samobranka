@@ -129,6 +129,7 @@ class ReleaseAssetsTest(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text())
 
         self.assertEqual(manifest["version"], VERSION)
+        # Without --notes-file the manifest keeps the historical empty notes.
         self.assertEqual(manifest["notes"], "")
         self.assertEqual(
             sorted(manifest["platforms"]),
@@ -170,6 +171,72 @@ class ReleaseAssetsTest(unittest.TestCase):
         parsed = datetime.fromisoformat(pub_date.replace("Z", "+00:00"))
         self.assertEqual(parsed.utcoffset(), timedelta(0))
         self.assertLess(abs((datetime.now(timezone.utc) - parsed).total_seconds()), 300)
+
+    # Additional: --notes-file fills the manifest notes with the release body.
+    def test_notes_file_fills_manifest_notes(self):
+        self.write_assets(signatures=True)
+        key = self.write_key()
+        notes = self.root / "release-notes.md"
+        notes.write_text("## Что нового\n\n- Исправление падения (#12)\n", encoding="utf-8")
+        code, _, err = self.run_script(
+            str(self.assets), VERSION, REPO, "--public-key", str(key),
+            "--notes-file", str(notes), run_minisign=lambda *a: None,
+        )
+        self.assertEqual(code, 0, err)
+        manifest = json.loads((self.assets / "latest.json").read_text())
+        self.assertIn("## Что нового", manifest["notes"])
+        self.assertIn(
+            "[#12](https://github.com/timurmazitov/samobranka/issues/12)",
+            manifest["notes"],
+        )
+
+    # Additional: an unreadable notes file fails the run and writes no manifest.
+    def test_missing_notes_file_is_reported(self):
+        self.write_assets(signatures=True)
+        key = self.write_key()
+        code, _, err = self.run_script(
+            str(self.assets), VERSION, REPO, "--public-key", str(key),
+            "--notes-file", str(self.root / "absent.md"),
+            run_minisign=lambda *a: None,
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("notes file not readable", err)
+        self.assertFalse((self.assets / "latest.json").exists())
+
+    # Additional: GitHub's relative release-note links become absolute URLs,
+    # while existing links, code spans, and fenced blocks stay untouched.
+    def test_normalize_release_notes_absolute_links(self):
+        normalize = self.module.normalize_release_notes
+        repo = "timurmazitov/samobranka"
+        base = f"https://github.com/{repo}"
+        self.assertEqual(
+            normalize("Fix bug (#123) by @octocat.", repo),
+            f"Fix bug [#123]({base}/issues/123) by [@octocat]({base}/users/octocat).",
+        )
+        self.assertEqual(
+            normalize("- Fix bug [#123](https://github.com/x/y/pull/123).", repo),
+            "- Fix bug [#123](https://github.com/x/y/pull/123).",
+        )
+        self.assertEqual(
+            normalize("- Fix bug [**#123**](https://github.com/x/y/pull/123).", repo),
+            "- Fix bug [**#123**](https://github.com/x/y/pull/123).",
+        )
+        self.assertEqual(
+            normalize(
+                "See (abc1234) in commit def5678; hexwords like cafebabe and "
+                "([abc1234](https://github.com/x/y/commit/abc1234)) stay as they are; "
+                "`deadbeef` is untouched.",
+                repo,
+            ),
+            f"See [`abc1234`]({base}/commit/abc1234) in commit [`def5678`]({base}/commit/def5678); "
+            "hexwords like cafebabe and "
+            f"([abc1234](https://github.com/x/y/commit/abc1234)) stay as they are; "
+            "`deadbeef` is untouched.",
+        )
+        self.assertEqual(
+            normalize("Version #7 shipped.\n```\nsee #8 and @bot\n```\n", repo),
+            f"Version [#7]({base}/issues/7) shipped.\n```\nsee #8 and @bot\n```\n",
+        )
 
     # Additional: the URL carries the version and never contains raw spaces.
     def test_manifest_url_encodes_file_name(self):

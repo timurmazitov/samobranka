@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from './ui/dialog';
 import { Button } from './ui/button';
+import { ReleaseNotes } from './ReleaseNotes';
 import { updateService, UpdateInfo, UpdateProgress } from '@/services/updateService';
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
@@ -240,13 +241,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
                 )}
               </div>
 
-              {updateInfo.body && (
-                <div className="bg-muted rounded-lg p-3 max-h-40 overflow-y-auto">
-                  <p className="text-sm text-foreground dark:text-gray-300 whitespace-pre-wrap">
-                    {updateInfo.body}
-                  </p>
-                </div>
-              )}
+              {updateInfo.body && <ReleaseNotes body={updateInfo.body} />}
             </>
           )}
 

@@ -16,11 +16,18 @@ macOS packages are intentionally absent: the release pipeline does not build
 macOS (no Apple Developer certificate in CI). Re-add the dmg/app-tarball
 entries to both ``PACKAGES`` and ``PLATFORM_ORDER`` when macOS builds return.
 
+An optional ``--notes-file`` carries the GitHub release body (the changelog)
+and fills the manifest's ``notes`` field; GitHub's relative release-note links
+(``#123``, commit SHAs, ``@mentions``) are rewritten to absolute URLs so they
+resolve inside the app's update dialog.
+
 Usage:
 
     python3 scripts/check-release-assets.py ASSETS_DIR VERSION OWNER/REPO
     python3 scripts/check-release-assets.py ASSETS_DIR VERSION OWNER/REPO \\
         --public-key PATH/TO/public.key
+    python3 scripts/check-release-assets.py ASSETS_DIR VERSION OWNER/REPO \\
+        --public-key PATH/TO/public.key --notes-file PATH/TO/release-notes.md
 
 ``ASSETS_DIR`` holds already-downloaded release assets; no network access is
 performed. Exit status is 0 on success and non-zero on any problem, with a
@@ -30,6 +37,7 @@ found.
 import argparse
 import base64
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -127,7 +135,78 @@ def verify_with_minisign(asset: Path, public_key: Path, signature: Path) -> None
         raise MinisignError(detail[-1] if detail else "minisign failed")
 
 
-def write_manifest(assets_dir: Path, version: str, repo: str, matches) -> Path:
+# GitHub's generated release notes link issues as (#123) or bare #123, commits
+# as `sha` labels, and users as @mentions, all relative to the release page.
+# The updater manifest is consumed inside the app, where those relatives
+# resolve nowhere, so they are rewritten to absolute repository URLs. Text
+# inside code spans and fenced blocks is left untouched; text that is already
+# link text (e.g. GitHub's own ``[**#123**](url)``) is never re-linked.
+_ISSUE_PAREN_RE = re.compile(r"(?<!\w)\(#(\d+)\)")
+_ISSUE_BARE_RE = re.compile(r"(?<![\w#])#(\d+)(?![\w-])")
+_MENTION_RE = re.compile(r"(?<![\w@])@([\w](?:[\w-]*\w)?)")
+_FULL_SHA = r"(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}"
+# A bare SHA is only linkified in the shapes GitHub's release notes use —
+# "(abc1234)" or "commit abc1234" — and _FULL_SHA requires at least one a-f
+# letter, so pure numbers are left alone. Shas that are already link text are
+# skipped by _in_link_text, so no pattern has to model them.
+_COMMIT_RE = re.compile(
+    rf"(?<![\w/`])\(({_FULL_SHA})\)|(?<=commit )({_FULL_SHA})(?![`\w/])"
+)
+_FENCED_BLOCK_RE = re.compile(r"(```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z))", re.DOTALL)
+
+
+def _in_link_text(segment: str, start: int, end: int) -> bool:
+    """True when ``segment[start:end]`` is link text (``[...]``) or the link
+    destination that follows ``]`` (``](#anchor)``)."""
+    left = start - 1
+    while left >= 0 and segment[left] == "*":
+        left -= 1
+    if left >= 0 and segment[left] in "[]":
+        return True
+    right = end
+    while right < len(segment) and segment[right] == "*":
+        right += 1
+    return segment.startswith("](", right)
+
+
+def normalize_release_notes(notes: str, repo: str) -> str:
+    """Rewrite GitHub's relative release-note links to absolute URLs.
+
+    Only text outside fenced code blocks and existing link text is rewritten;
+    ``repo`` is the ``owner/name`` slug.
+    """
+
+    def linkify(segment: str) -> str:
+        base = f"https://github.com/{repo}"
+
+        def replace(pattern: re.Pattern, render) -> None:
+            def sub(match: re.Match) -> str:
+                if _in_link_text(segment, match.start(), match.end()):
+                    return match.group(0)
+                return render(match)
+
+            nonlocal segment
+            segment = pattern.sub(sub, segment)
+
+        replace(_ISSUE_PAREN_RE, lambda m: f"[#{m.group(1)}]({base}/issues/{m.group(1)})")
+        replace(_ISSUE_BARE_RE, lambda m: f"[#{m.group(1)}]({base}/issues/{m.group(1)})")
+        replace(_MENTION_RE, lambda m: f"[@{m.group(1)}]({base}/users/{m.group(1)})")
+        replace(
+            _COMMIT_RE,
+            lambda m: (
+                lambda sha: f"[`{sha}`]({base}/commit/{sha})"
+            )(m.group(1) or m.group(2)),
+        )
+        return segment
+
+    parts = _FENCED_BLOCK_RE.split(notes)
+    # re.split with one group alternates: even indexes are outside fences.
+    return "".join(part if i % 2 else linkify(part) for i, part in enumerate(parts))
+
+
+def write_manifest(
+    assets_dir: Path, version: str, repo: str, matches, notes: str = ""
+) -> Path:
     """Write ``latest.json`` for an enabled updater and return its path."""
     platforms = {}
     for target, package_name in PLATFORM_ORDER:
@@ -138,7 +217,7 @@ def write_manifest(assets_dir: Path, version: str, repo: str, matches) -> Path:
         }
     manifest = {
         "version": version,
-        "notes": "",
+        "notes": normalize_release_notes(notes, repo),
         "pub_date": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "platforms": platforms,
     }
@@ -159,6 +238,11 @@ def parse_args(argv: Sequence[str]):
         type=Path,
         help="path to the updater public key; enables signature checks and latest.json",
     )
+    parser.add_argument(
+        "--notes-file",
+        type=Path,
+        help="file with the release body (markdown changelog) for the manifest notes field",
+    )
     return parser.parse_args(argv)
 
 
@@ -177,6 +261,13 @@ def main(argv: Sequence[str], run_minisign: Callable = None) -> int:
     updater_enabled = args.public_key is not None
     if updater_enabled and not args.public_key.is_file():
         errors.append(f"public key file not found: {args.public_key}")
+
+    notes = ""
+    if args.notes_file is not None:
+        try:
+            notes = args.notes_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            errors.append(f"notes file not readable: {args.notes_file}: {exc}")
 
     required = [p for p in PACKAGES if updater_enabled or not p.updater_artifact]
     matches, find_errors = find_packages(args.assets_dir, required)
@@ -205,7 +296,7 @@ def main(argv: Sequence[str], run_minisign: Callable = None) -> int:
         print(f"ok: {package.name}: {matches[package.name].name}")
 
     if updater_enabled:
-        manifest = write_manifest(args.assets_dir, args.version, args.repo, matches)
+        manifest = write_manifest(args.assets_dir, args.version, args.repo, matches, notes)
         print(f"ok: wrote {manifest.name} for version {args.version}")
     else:
         print(
