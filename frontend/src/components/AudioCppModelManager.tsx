@@ -387,14 +387,6 @@ export function AudioCppModelManager({
           onDelete={() => deleteModel(model.name)}
         />
       ))}
-
-      <button
-        type="button"
-        onClick={() => { void client?.openModelsFolder(); }}
-        className="text-xs text-muted-foreground hover:text-foreground underline"
-      >
-        {t('models.audioCpp.openModelsFolder')}
-      </button>
     </div>
   );
 }

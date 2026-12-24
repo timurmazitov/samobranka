@@ -444,6 +444,76 @@ async fn open_models_folder<R: Runtime>(app: AppHandle<R>) -> Result<(), String>
     Ok(())
 }
 
+/// Shared app-data models root (`<app_data_dir>/models`), the parent of every
+/// engine's model subdirectory. The settings screen shows this path so the user
+/// can see where all downloaded models live without opening the folder.
+#[tauri::command]
+async fn get_models_folder_path<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let models_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {e}"))?
+        .join("models");
+    Ok(models_dir.to_string_lossy().to_string())
+}
+
+/// The directory the startup logger writes to for this build (release:
+/// `<app_data_dir>/logs`, debug: `<app_data_dir>/logs-dev`, matching
+/// `startup_log_directory`). Shown on the settings screen next to its open
+/// button so the user can read the app logs.
+#[tauri::command]
+async fn get_logs_folder_path<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let logs_dir = startup_log_directory(
+        &app.path()
+            .app_data_dir()
+            .map_err(|e| format!("Failed to get app data dir: {e}"))?,
+    );
+    Ok(logs_dir.to_string_lossy().to_string())
+}
+
+/// Open the app logs folder (the same directory `get_logs_folder_path`
+/// reports) in the system file explorer, creating it when it does not exist
+/// yet so the button never opens a missing path.
+#[tauri::command]
+async fn open_logs_folder<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    let logs_dir = startup_log_directory(
+        &app.path()
+            .app_data_dir()
+            .map_err(|e| format!("Failed to get app data dir: {e}"))?,
+    );
+    if !logs_dir.exists() {
+        std::fs::create_dir_all(&logs_dir)
+            .map_err(|e| format!("Failed to create directory: {e}"))?;
+    }
+    let folder_path = logs_dir.to_string_lossy().to_string();
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&folder_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&folder_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&folder_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
 async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
     list_audio_devices()
@@ -908,6 +978,9 @@ pub fn run() {
             database::commands::get_database_directory,
             database::commands::open_database_folder,
             open_models_folder,
+            get_models_folder_path,
+            get_logs_folder_path,
+            open_logs_folder,
             // Onboarding commands
             onboarding::get_onboarding_status,
             onboarding::save_onboarding_status_cmd,

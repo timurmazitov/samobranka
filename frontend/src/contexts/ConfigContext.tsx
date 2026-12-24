@@ -20,6 +20,13 @@ export interface StorageLocations {
   database: string;
   models: string;
   recordings: string;
+  /** Shared app-data models root (`<app_data>/models`), parent of every
+   *  engine's model subdirectory. Shown on the General tab's data-location
+   *  card; `models` above is the transcribe.cpp engine's own subfolder. */
+  modelsRoot: string;
+  /** The directory the startup logger writes to for this build
+   *  (`<app_data>/logs` in release, `<app_data>/logs-dev` in debug). */
+  logs: string;
 }
 
 export interface NotificationSettings {
@@ -424,16 +431,20 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       }
 
       // Load storage locations
-      const [dbDir, modelsDir, recordingsDir] = await Promise.all([
+      const [dbDir, modelsDir, recordingsDir, modelsRootDir, logsDir] = await Promise.all([
         invoke<string>('get_database_directory'),
         invoke<string>('transcribecpp_get_models_directory'),
-        invoke<string>('get_default_recordings_folder_path')
+        invoke<string>('get_default_recordings_folder_path'),
+        invoke<string>('get_models_folder_path'),
+        invoke<string>('get_logs_folder_path'),
       ]);
 
       setStorageLocations({
         database: dbDir,
         models: modelsDir,
-        recordings: recordingsDir
+        recordings: recordingsDir,
+        modelsRoot: modelsRootDir,
+        logs: logsDir,
       });
 
       // Mark as loaded

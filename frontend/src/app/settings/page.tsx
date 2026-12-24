@@ -10,7 +10,6 @@ import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { DEFAULT_TRANSCRIBE_CPP_MODEL } from '@/constants/modelDefaults';
 import { RecordingSettings } from '@/components/RecordingSettings';
 import { PreferenceSettings } from '@/components/PreferenceSettings';
-import { ThemeSelector } from '@/components/ThemeSelector';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -117,13 +116,10 @@ export default function SettingsPage() {
             </TabsList>
 
             <TabsContent value="general">
-              {/* The theme card sits next to PreferenceSettings, not inside
-                  it: the legacy settings modal embeds PreferenceSettings and
-                  must not duplicate the theme switch (spec decision 7). */}
-              <div className="space-y-6">
-                <ThemeSelector />
-                <PreferenceSettings />
-              </div>
+              {/* The theme and language pickers are rows of the «Приложение»
+                  card inside PreferenceSettings (app settings redesign), so
+                  the page renders only the settings component here. */}
+              <PreferenceSettings />
             </TabsContent>
             <TabsContent value="recording">
               <RecordingSettings />

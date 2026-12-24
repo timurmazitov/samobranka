@@ -86,10 +86,9 @@
       },
       "storage": {
         "title": "Data Storage Locations",
-        "description": "View and access where Samobranka stores your data",
         "recordings": "Meeting Recordings",
-        "noteStrong": "Note:",
-        "note": "Database and models are stored together in your application data directory for unified management."
+        "models": "Models",
+        "logs": "Logs"
       }
     }
   },
@@ -792,7 +791,7 @@
     "providerTranscribeCpp": "🧠 Transcribe.cpp",
     "diarization": {
       "title": "Speaker diarization",
-      "description": "Install this model to label who said what. It works with every transcription provider above."
+      "description": "Install this model to label who said what."
     },
     "chunkProgress": {
       "title": "Processing Progress",

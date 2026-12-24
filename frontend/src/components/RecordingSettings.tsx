@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { Switch } from '@/components/ui/switch';
-import { FolderOpen } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { DeviceSelection, SelectedDevices } from '@/components/DeviceSelection';
 import { cachedDeviceLabel } from '@/lib/audioDevices';
@@ -102,14 +101,6 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
     await savePreferences(newPreferences);
   };
 
-  const handleOpenFolder = async () => {
-    try {
-      await invoke('open_recordings_folder');
-    } catch (error) {
-      console.error('Failed to open recordings folder:', error);
-    }
-  };
-
   const handleNotificationToggle = async (enabled: boolean) => {
     try {
       setShowRecordingNotification(enabled);
@@ -182,30 +173,17 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
         />
       </div>
 
-      {/* Folder Location - Only shown when auto_save is enabled */}
+      {/* File format hint - Only shown when auto_save is enabled. The
+          «Папка для записей» block (path + open-folder button) moved to the
+          «Расположение данных» card on the General tab with the app settings
+          redesign. */}
       {preferences.auto_save && (
-        <div className="space-y-4">
-          <div className="p-4 border rounded-lg bg-muted">
-            <div className="font-medium mb-2">{t('recordingSettings.saveLocation')}</div>
-            <div className="text-sm text-muted-foreground mb-3 break-all">
-              {preferences.save_folder || t('recordingSettings.defaultFolder')}
-            </div>
-            <button
-              onClick={handleOpenFolder}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-input rounded-md hover:bg-muted transition-colors"
-            >
-              <FolderOpen className="w-4 h-4" />
-              {t('common.openFolder')}
-            </button>
+        <div className="p-4 border rounded-lg bg-primary/10 dark:bg-[#3994BC26]">
+          <div className="text-sm text-primary dark:text-blue-200">
+            <strong>{t('recordingSettings.fileFormat')}:</strong> {t('recordingSettings.fileFormatFiles', { format: preferences.file_format.toUpperCase() })}
           </div>
-
-          <div className="p-4 border rounded-lg bg-primary/10 dark:bg-[#3994BC26]">
-            <div className="text-sm text-primary dark:text-blue-200">
-              <strong>{t('recordingSettings.fileFormat')}:</strong> {t('recordingSettings.fileFormatFiles', { format: preferences.file_format.toUpperCase() })}
-            </div>
-            <div className="text-xs text-primary dark:text-[#48A0C7] mt-1">
-              {t('recordingSettings.timestampHint', { format: preferences.file_format })}
-            </div>
+          <div className="text-xs text-primary dark:text-[#48A0C7] mt-1">
+            {t('recordingSettings.timestampHint', { format: preferences.file_format })}
           </div>
         </div>
       )}

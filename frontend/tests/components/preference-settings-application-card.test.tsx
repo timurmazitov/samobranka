@@ -21,7 +21,9 @@ import ru from '../../src/i18n/locales/ru/translation.json';
 const originalPaths = [
   '../../src/components/ui/switch',
   '../../src/components/ui/select',
+  '../../src/components/ui/tooltip',
   '../../src/components/AppLanguageSelector',
+  '../../src/components/ThemeSelector',
   '../../src/contexts/ConfigContext',
   '../../src/lib/app-launch',
   'sonner',
@@ -50,10 +52,29 @@ mock.module('../../src/components/ui/switch', () => ({
 }));
 
 // The language selector has its own suite; a marker stub keeps this test free
-// of its store bridge while still pinning the card's position after it.
+// of its store bridge while still pinning the row's position inside the card.
 mock.module('../../src/components/AppLanguageSelector', () => ({
   AppLanguageSelector: () => <div>APP_LANGUAGE_MARKER</div>,
 }));
+
+// The theme selector has its own suite and reads the theme provider (which
+// throws without one); a marker stub keeps this test free of that bridge while
+// still pinning the row's position as the card's first row.
+mock.module('../../src/components/ThemeSelector', () => ({
+  ThemeSelector: () => <div>THEME_MARKER</div>,
+}));
+
+// The storage rows wrap their path in a Radix tooltip (DOM + portal); plain
+// containers keep the rows' text observable.
+mock.module('../../src/components/ui/tooltip', () => {
+  const Container = ({ children }: any) => <div>{children}</div>;
+  return {
+    Tooltip: Container,
+    TooltipTrigger: Container,
+    TooltipContent: Container,
+    TooltipProvider: Container,
+  };
+});
 
 // The notification/storage cards load through the config context; this suite
 // only needs PreferenceSettings to render past its loading gates. App launch
@@ -62,7 +83,7 @@ mock.module('../../src/components/AppLanguageSelector', () => ({
 mock.module('../../src/contexts/ConfigContext', () => ({
   useConfig: () => ({
     notificationSettings: null,
-    storageLocations: { database: '/db', models: '/models', recordings: '/rec' },
+    storageLocations: { database: '/db', models: '/models', recordings: '/rec', modelsRoot: '/models-root', logs: '/logs' },
     isLoadingPreferences: false,
     loadPreferences: async () => {},
     updateNotificationSettings: async () => {},
@@ -228,10 +249,11 @@ function showWindowSwitch(): SwitchRender {
 
 const cardTitle = () => en.settings.general.application!.title as unknown as string;
 
-test('the app card renders directly after the language selector with the autostart row', async () => {
+test('the app card renders the theme and language rows first, then the launch rows', async () => {
   const view = await render();
   const text = textOf(view);
 
+  expect(text).toContain('THEME_MARKER');
   expect(text).toContain('APP_LANGUAGE_MARKER');
   expect(text).toContain(cardTitle());
   expect(text).toContain(en.settings.general.application!.autostart!.label);
@@ -239,8 +261,13 @@ test('the app card renders directly after the language selector with the autosta
   expect(text).toContain(en.settings.general.application!.showWindow!.label);
   expect(text).toContain(en.settings.general.application!.showWindow!.description);
 
-  // Immediately after the language selector, before the notifications card.
-  expect(text.indexOf('APP_LANGUAGE_MARKER')).toBeLessThan(text.indexOf(cardTitle()));
+  // Theme first, language second — both inside the card, before the autostart
+  // row; notifications last, after the hardware-acceleration row.
+  expect(text.indexOf(cardTitle())).toBeLessThan(text.indexOf('THEME_MARKER'));
+  expect(text.indexOf('THEME_MARKER')).toBeLessThan(text.indexOf('APP_LANGUAGE_MARKER'));
+  expect(text.indexOf('APP_LANGUAGE_MARKER')).toBeLessThan(
+    text.indexOf(en.settings.general.application!.autostart!.label),
+  );
   expect(text.indexOf(cardTitle())).toBeLessThan(
     text.indexOf(en.settings.general.notifications.title),
   );
@@ -447,4 +474,72 @@ test('the autostart strings render in Russian from the ru catalog', async () => 
   } finally {
     await act(async () => { await i18n.changeLanguage('en'); });
   }
+});
+
+/** The storage row's «Открыть папку» button, by which folder it opens. */
+function storageOpenButton(folder: 'recordings' | 'models' | 'logs') {
+  const [button] = renderer!.root.findAll(
+    (node) => node.props?.['data-testid'] === `storage-${folder}-open`,
+  );
+  expect(button, `storage-${folder}-open button`).toBeDefined();
+  return button;
+}
+
+test('the data-location card shows the recordings, models and logs paths', async () => {
+  // Pin the catalog language: the full-suite run leaks i18n global state
+  // across files (the same cross-file pollution that fails the sibling
+  // en/ru catalog tests), so an explicit language keeps the catalog-text
+  // assertions deterministic.
+  const { default: i18n } = await import('../../src/i18n');
+  await act(async () => { await i18n.changeLanguage('en'); });
+  const view = await render();
+  const text = textOf(view);
+
+  expect(text).toContain(en.settings.general.storage.title);
+  expect(text).toContain(en.settings.general.storage.recordings);
+  expect(text).toContain(en.settings.general.storage.models);
+  expect(text).toContain(en.settings.general.storage.logs);
+  // Each path comes from the storage-locations seam (the mock above): the
+  // models row shows the shared `<app_data>/models` root, the logs row the
+  // startup logger directory.
+  expect(text).toContain('/rec');
+  expect(text).toContain('/models-root');
+  expect(text).toContain('/logs');
+});
+
+test('the data-location card dropped the explanatory paragraphs', async () => {
+  const view = await render();
+  const text = textOf(view);
+
+  // The app settings redesign deleted the description and the database/models
+  // note from the «Расположение данных» card.
+  expect(text).not.toContain('Здесь Самобранка хранит данные записей');
+  expect(text).not.toContain('База данных и модели хранятся вместе');
+});
+
+test('the recordings row opens the recordings folder', async () => {
+  await render();
+  invokeCalls.length = 0;
+
+  await act(async () => { storageOpenButton('recordings').props.onClick(); });
+
+  expect(invokeCalls.some(c => c.command === 'open_recordings_folder')).toBe(true);
+});
+
+test('the models row opens the shared models folder', async () => {
+  await render();
+  invokeCalls.length = 0;
+
+  await act(async () => { storageOpenButton('models').props.onClick(); });
+
+  expect(invokeCalls.some(c => c.command === 'open_models_folder')).toBe(true);
+});
+
+test('the logs row opens the app logs folder', async () => {
+  await render();
+  invokeCalls.length = 0;
+
+  await act(async () => { storageOpenButton('logs').props.onClick(); });
+
+  expect(invokeCalls.some(c => c.command === 'open_logs_folder')).toBe(true);
 });

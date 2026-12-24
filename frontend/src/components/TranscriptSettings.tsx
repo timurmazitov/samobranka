@@ -68,12 +68,19 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                      * model save below can neither reset nor lose the mode.
                      * Only the model tables remain.
                      */}
-                    <TranscribeCppModelManager
-                        selectedModel={transcriptModelConfig.model}
-                        onModelSelect={handleTranscribeCppModelSelect}
-                        saveSelection={saveTranscribeCppSelection}
-                        autoSave={true}
-                    />
+                    <div>
+                        <Label className="block text-sm font-medium text-foreground">
+                            {t('settingsTranscription.model')}
+                        </Label>
+                        <div className="mt-3">
+                            <TranscribeCppModelManager
+                                selectedModel={transcriptModelConfig.model}
+                                onModelSelect={handleTranscribeCppModelSelect}
+                                saveSelection={saveTranscribeCppSelection}
+                                autoSave={true}
+                            />
+                        </div>
+                    </div>
 
                     {/*
                      * Speaker diarization is a second stage that runs over a

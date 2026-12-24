@@ -10,11 +10,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./ui/select"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip"
 import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import { toast } from "sonner"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { AppLanguageSelector } from "./AppLanguageSelector"
+import { ThemeSelector } from "./ThemeSelector"
 import {
   ComputeMode,
   loadComputeMode,
@@ -22,6 +24,55 @@ import {
   saveComputeMode,
   saveShowWindowOnStart,
 } from "@/lib/app-launch";
+
+/**
+ * One row of the «Расположение данных» card: the folder label, the live path
+ * (truncated with an ellipsis and repeated in a tooltip so long Windows paths
+ * stay readable), and the «Открыть папку» button on the same line.
+ */
+function StorageLocationRow({
+  label,
+  path,
+  testId,
+  onOpen,
+}: {
+  label: string;
+  path: string | undefined;
+  testId: string;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation();
+  const resolved = path || t('common.loading');
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <p className="font-medium text-foreground">{label}</p>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <p
+              data-testid={`${testId}-path`}
+              className="truncate text-sm text-muted-foreground font-mono text-xs cursor-default"
+            >
+              {resolved}
+            </p>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-md break-all font-mono text-xs">
+            {resolved}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+      <button
+        type="button"
+        data-testid={`${testId}-open`}
+        onClick={onOpen}
+        className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm border border-input rounded-md hover:bg-background transition-colors"
+      >
+        <FolderOpen className="w-4 h-4" />
+        {t('common.openFolder')}
+      </button>
+    </div>
+  );
+}
 
 /**
  * One row of the «Приложение» card backed by `preferences.json` through the
@@ -212,7 +263,7 @@ export function PreferenceSettings() {
     handleUpdateNotificationSettings();
   }, [notificationsEnabled, notificationSettings, isInitialLoad, previousNotificationsEnabled, updateNotificationSettings])
 
-  const handleOpenFolder = async (folderType: 'database' | 'models' | 'recordings') => {
+  const handleOpenFolder = async (folderType: 'database' | 'models' | 'recordings' | 'logs') => {
     try {
       switch (folderType) {
         case 'database':
@@ -223,6 +274,9 @@ export function PreferenceSettings() {
           break;
         case 'recordings':
           await invoke('open_recordings_folder');
+          break;
+        case 'logs':
+          await invoke('open_logs_folder');
           break;
       }
     } catch (error) {
@@ -244,120 +298,104 @@ export function PreferenceSettings() {
   const notificationsEnabledValue = notificationsEnabled ?? false;
 
   return (
-    <div className="space-y-6">
-      {/* Interface language */}
-      <AppLanguageSelector />
-
-      {/* Application Section (app launch settings tickets 01–04). The third
-          row is the «режим вычислений» control (UI title «Аппаратное
-          ускорение»): ticket 03 moved it here from the Transcription tab and
-          ticket 04 moved its storage to the `compute_mode` key of
-          preferences.json, written only through the launch bridge. */}
-      <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.application.title')}</h3>
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="font-medium text-foreground">{t('settings.general.application.autostart.label')}</p>
-            <p className="text-sm text-muted-foreground">{t('settings.general.application.autostart.description')}</p>
-          </div>
-          <Switch
-            data-testid="autostart-switch"
-            checked={autostartEnabled}
-            onCheckedChange={handleAutostartToggle}
-          />
-        </div>
-        <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
-          <div>
-            <p className="font-medium text-foreground">{t('settings.general.application.showWindow.label')}</p>
-            <p className="text-sm text-muted-foreground">{t('settings.general.application.showWindow.description')}</p>
-          </div>
-          <Switch
-            data-testid="show-window-switch"
-            checked={showWindowOnStart}
-            onCheckedChange={(enabled) => { void updateShowWindowOnStart(enabled); }}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-6 mt-4 pt-4 border-t border-border">
-          <div>
-            <p className="font-medium text-foreground">{t('settings.general.application.hardwareAcceleration.label')}</p>
-            <p className="text-sm text-muted-foreground">
-              {t('settings.general.application.hardwareAcceleration.description')}
-            </p>
-          </div>
-          <Select
-            value={computeMode}
-            onValueChange={(value) => {
-              void updateComputeMode(value as ComputeMode);
-            }}
-          >
-            <SelectTrigger className="w-56" data-testid="compute-mode-select">
-              <SelectValue placeholder={t('settings.general.application.hardwareAcceleration.label')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="auto">{t('settings.general.application.hardwareAcceleration.auto')}</SelectItem>
-              <SelectItem value="vulkan">{t('settings.general.application.hardwareAcceleration.vulkan')}</SelectItem>
-              <SelectItem value="cpu">{t('settings.general.application.hardwareAcceleration.cpu')}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {/* Notifications Section */}
-      <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-foreground mb-2">{t('settings.general.notifications.title')}</h3>
-            <p className="text-sm text-muted-foreground">{t('settings.general.notifications.description')}</p>
-          </div>
-          <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
-        </div>
-      </div>
-
-      {/* Data Storage Locations Section */}
-      <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.storage.title')}</h3>
-        <p className="text-sm text-muted-foreground mb-6">
-          {t('settings.general.storage.description')}
-        </p>
-
-        <div className="space-y-4">
-          {/* Database Location */}
-          {/* <div className="p-4 border rounded-lg bg-gray-50">
-            <div className="font-medium mb-2">Database</div>
-            <div className="text-sm text-gray-600 mb-3 break-all font-mono text-xs">
-              {storageLocations?.database || 'Loading...'}
+    <TooltipProvider>
+      <div className="space-y-6">
+        {/* Application Section (app launch settings tickets 01–04; the app
+            settings redesign moved the theme and interface-language pickers
+            in as the first two rows and the notifications switch in as the
+            last row). The «режим вычислений» control (UI title «Аппаратное
+            ускорение») is a middle row: ticket 03 moved it here from the
+            Transcription tab and ticket 04 moved its storage to the
+            `compute_mode` key of preferences.json, written only through the
+            launch bridge. */}
+        <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
+          <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.application.title')}</h3>
+          {/* Interface theme — first row of the card. */}
+          <ThemeSelector />
+          {/* Interface language — second row. */}
+          <AppLanguageSelector className="mt-4 pt-4 border-t border-border" />
+          <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
+            <div>
+              <p className="font-medium text-foreground">{t('settings.general.application.autostart.label')}</p>
+              <p className="text-sm text-muted-foreground">{t('settings.general.application.autostart.description')}</p>
             </div>
-            <button
-              onClick={() => handleOpenFolder('database')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Open Folder
-            </button>
-          </div> */}
-
-          {/* Recordings Location */}
-          <div className="p-4 border rounded-lg bg-muted">
-            <div className="font-medium mb-2">{t('settings.general.storage.recordings')}</div>
-            <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
-              {storageLocations?.recordings || t('common.loading')}
+            <Switch
+              data-testid="autostart-switch"
+              checked={autostartEnabled}
+              onCheckedChange={handleAutostartToggle}
+            />
+          </div>
+          <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
+            <div>
+              <p className="font-medium text-foreground">{t('settings.general.application.showWindow.label')}</p>
+              <p className="text-sm text-muted-foreground">{t('settings.general.application.showWindow.description')}</p>
             </div>
-            <button
-              onClick={() => handleOpenFolder('recordings')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-input rounded-md hover:bg-background transition-colors"
+            <Switch
+              data-testid="show-window-switch"
+              checked={showWindowOnStart}
+              onCheckedChange={(enabled) => { void updateShowWindowOnStart(enabled); }}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-6 mt-4 pt-4 border-t border-border">
+            <div>
+              <p className="font-medium text-foreground">{t('settings.general.application.hardwareAcceleration.label')}</p>
+              <p className="text-sm text-muted-foreground">
+                {t('settings.general.application.hardwareAcceleration.description')}
+              </p>
+            </div>
+            <Select
+              value={computeMode}
+              onValueChange={(value) => {
+                void updateComputeMode(value as ComputeMode);
+              }}
             >
-              <FolderOpen className="w-4 h-4" />
-              {t('common.openFolder')}
-            </button>
+              <SelectTrigger className="w-56" data-testid="compute-mode-select">
+                <SelectValue placeholder={t('settings.general.application.hardwareAcceleration.label')} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{t('settings.general.application.hardwareAcceleration.auto')}</SelectItem>
+                <SelectItem value="vulkan">{t('settings.general.application.hardwareAcceleration.vulkan')}</SelectItem>
+                <SelectItem value="cpu">{t('settings.general.application.hardwareAcceleration.cpu')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {/* Notifications — last row of the card. */}
+          <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
+            <div>
+              <p className="font-medium text-foreground">{t('settings.general.notifications.title')}</p>
+              <p className="text-sm text-muted-foreground">{t('settings.general.notifications.description')}</p>
+            </div>
+            <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
           </div>
         </div>
 
-        <div className="mt-4 p-3 bg-primary/10 dark:bg-[#3994BC26] rounded-md">
-          <p className="text-xs text-primary dark:text-blue-200">
-            <strong>{t('settings.general.storage.noteStrong')}</strong> {t('settings.general.storage.note')}
-          </p>
+        {/* Data Storage Locations Section — one row per folder, each with the
+            live path and its «Открыть папку» button on the same line. The
+            explanatory paragraphs were dropped by the app settings redesign. */}
+        <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
+          <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.storage.title')}</h3>
+          <div className="space-y-4">
+            <StorageLocationRow
+              label={t('settings.general.storage.recordings')}
+              path={storageLocations?.recordings}
+              testId="storage-recordings"
+              onOpen={() => { void handleOpenFolder('recordings'); }}
+            />
+            <StorageLocationRow
+              label={t('settings.general.storage.models')}
+              path={storageLocations?.modelsRoot}
+              testId="storage-models"
+              onOpen={() => { void handleOpenFolder('models'); }}
+            />
+            <StorageLocationRow
+              label={t('settings.general.storage.logs')}
+              path={storageLocations?.logs}
+              testId="storage-logs"
+              onOpen={() => { void handleOpenFolder('logs'); }}
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </TooltipProvider>
   )
 }
