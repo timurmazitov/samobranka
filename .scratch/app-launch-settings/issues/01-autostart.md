@@ -19,3 +19,4 @@
 ## Comments
 
 - Реализовано в `ticket/01-autostart` (коммит `29500b2`, влито в `integration/app-launch-settings` как `063f856`): `tauri-plugin-autostart = "=2.3.0"` (запинен: 2.7 каскадно поднимает tauri/wry/tao и MSRV), команды `api_get_autostart_enabled`/`api_enable_autostart`/`api_disable_autostart`, права `autostart:allow-*` в inline-capability `tauri.conf.json`, карточка «Приложение» + тесты (cargo 851 зелёные, компонентный тест 6, i18n-паритет зелёный). Оставшиеся неотмеченные пункты — ручная проверка в Tauri-приложении (прогон консолидирован в тикете 05).
+- Тикет 05 (2026-12-24): ручная проверка НЕ выполнялась — по указанию пользователя агент не запускает приложение; пункты остаются на проверку человеком в desktop-сессии (протокол в тикете 05).

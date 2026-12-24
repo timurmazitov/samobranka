@@ -21,3 +21,4 @@
 ## Comments
 
 - Реализовано в `ticket/02-show-window-on-start` (коммит `0e93859`, влито в `integration/app-launch-settings`): мостик `frontend/src/lib/app-launch.ts` (единственный писатель `show_window_on_start`, `set()`+`save()`), читатель `frontend/src-tauri/src/startup.rs` (`pub const` ключей, разрешение значения, `apply_startup_window_visibility` в `setup` после `apply_startup_theme`), тумблер в карточке «Приложение», тесты: `cargo test --lib` 853 зелёные, `app-launch-bridge`/`app-launch-parity`/компонентный тест/`i18n-parity` — 34 зелёные. Пункты 2–4 — ручная проверка в Tauri-приложении (консолидирована в тикете 05).
+- Тикет 05 (2026-12-24): ручная проверка НЕ выполнялась — по указанию пользователя агент не запускает приложение; пункты 2–4 остаются на проверку человеком в desktop-сессии (протокол в тикете 05).
