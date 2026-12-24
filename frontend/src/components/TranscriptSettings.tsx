@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Label } from './ui/label';
 import { useTranslation } from 'react-i18next';
 import { AudioCppModelManager } from './AudioCppModelManager';
@@ -64,55 +63,19 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
         });
     };
 
-    /**
-     * Persist a compute-mode change immediately, alongside the current
-     * provider/model. Selecting the mode is a configuration change in its own
-     * right: saving here makes it survive a restart without the user also
-     * clicking a model.
-     */
-    const handleTranscribeBackendChange = async (transcribeBackend: 'auto' | 'vulkan' | 'cpu') => {
-        setTranscriptModelConfig({ ...transcriptModelConfig, transcribeBackend });
-        try {
-            await invoke('api_save_transcript_config', {
-                provider: transcriptModelConfig.provider,
-                model: transcriptModelConfig.model,
-                apiKey: null,
-                transcribeBackend,
-            });
-        } catch (error) {
-            console.error('Failed to save transcribe.cpp compute mode:', error);
-        }
-    };
-
     return (
         <div>
             <div>
                 <div className="space-y-4 pb-6">
-                    <div className="mb-3">
-                        <Label className="block text-sm font-medium text-foreground mb-1">
-                            {t('settingsTranscription.transcribeBackendLabel')}
-                        </Label>
-                        <Select
-                            value={transcriptModelConfig.transcribeBackend ?? 'auto'}
-                            onValueChange={(value) => {
-                                void handleTranscribeBackendChange(
-                                    value as 'auto' | 'vulkan' | 'cpu',
-                                );
-                            }}
-                        >
-                            <SelectTrigger className='focus:ring-1 focus:ring-ring dark:focus:ring-ring focus:border-ring dark:focus:border-[#3994BC]' data-testid="transcribe-backend-select">
-                                <SelectValue placeholder={t('settingsTranscription.transcribeBackendLabel')} />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="auto">{t('settingsTranscription.transcribeBackendAuto')}</SelectItem>
-                                <SelectItem value="vulkan">{t('settingsTranscription.transcribeBackendVulkan')}</SelectItem>
-                                <SelectItem value="cpu">{t('settingsTranscription.transcribeBackendCpu')}</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            {t('settingsTranscription.transcribeBackendDescription')}
-                        </p>
-                    </div>
+                    {/*
+                     * The shared compute-mode («режим вычислений») control
+                     * lived here until app launch settings ticket 03 moved it
+                     * to the «Приложение» card on the General tab
+                     * (PreferenceSettings). Only the model tables remain;
+                     * `saveTranscribeCppSelection` still carries the mode so
+                     * picking a model never resets it (its save flow is
+                     * ticket 04's).
+                     */}
                     <TranscribeCppModelManager
                         selectedModel={transcriptModelConfig.model}
                         onModelSelect={handleTranscribeCppModelSelect}

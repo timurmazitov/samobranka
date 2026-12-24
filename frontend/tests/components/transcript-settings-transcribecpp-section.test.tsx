@@ -1,7 +1,6 @@
 import React from 'react';
 import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import en from '../../src/i18n/locales/en/translation.json';
 
 // Capture the pristine module exports BEFORE any mock is installed: a Bun
 // module mock persists across test files in one process, so an "original"
@@ -171,56 +170,20 @@ test('the transcribeCpp manager receives the configured model', async () => {
   expect(transcription.selectedModel).toBe('parakeet-ultra-Q8_0');
 });
 
-test('exactly one dropdown remains: the compute-mode selector', async () => {
-  // Every rendered Select is a dropdown. With the engine selector gone only
-  // the compute-mode selector is left: no cloud model list, no provider list.
-  await render('parakeet-ultra-Q8_0');
-
-  expect(selectRenders).toHaveLength(1);
-  const values = selectRenders.map(entry => entry.value);
-  expect(values).toContain('auto'); // compute-mode selector
-  expect(values).not.toContain('transcribeCpp'); // no provider selector
-  expect(values).not.toContain('parakeet-ultra-Q8_0'); // no cloud model list
-});
-
-test('the compute-mode selector offers Auto, Vulkan and CPU', async () => {
+test('the compute-mode block is gone: no dropdown is left on the tab', async () => {
+  // App launch settings ticket 03: the «режим вычислений» Select (UI title
+  // «Аппаратное ускорение») moved to the «Приложение» card. The Transcription
+  // tab keeps only the model tables — every rendered Select is a dropdown, so
+  // none may remain, and none of the moved control's texts may leak here.
   const view = await render('parakeet-ultra-Q8_0');
 
+  expect(selectRenders).toHaveLength(0);
   const text = textOf(view);
-  expect(text).toContain('Compute mode');
-  expect(text).toContain('Auto');
-  expect(text).toContain('Vulkan');
-  expect(text).toContain('CPU');
-});
-
-test('the compute-mode selector explains it also drives diarization', async () => {
-  // The shared «режим вычислений» description: the setting covers
-  // transcription and diarization and applies from the next pass.
-  const view = await render('parakeet-ultra-Q8_0');
-
-  const description = en.settingsTranscription.transcribeBackendDescription;
-  expect(description).toBeTruthy();
-  expect(textOf(view)).toContain(description);
-});
-
-test('choosing Vulkan persists the mode through the transcript config save', async () => {
-  await render('parakeet-ultra-Q8_0');
-
-  const modeSelect = selectRenders.find(entry => entry.value === 'auto');
-  expect(modeSelect?.onValueChange).toBeDefined();
-  await act(async () => { modeSelect!.onValueChange?.('vulkan'); });
-
-  const saveCall = invokeCalls.find(
-    call => call.command === 'api_save_transcript_config',
+  expect(text).not.toContain('Compute mode');
+  expect(text).not.toContain('Режим вычислений');
+  expect(text).not.toContain(
+    'Applies to transcription, speaker diarization, and summary generation',
   );
-  expect(saveCall).toBeDefined();
-  expect(saveCall!.args).toEqual({
-    provider: 'transcribeCpp',
-    model: 'parakeet-ultra-Q8_0',
-    apiKey: null,
-    transcribeBackend: 'vulkan',
-  });
-  expect(savedConfig?.transcribeBackend).toBe('vulkan');
 });
 
 test('the manager autoSave carries the saved mode so a model change keeps it', async () => {

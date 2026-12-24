@@ -74,6 +74,13 @@
           "label": "Show window on start",
           "description": "Show the main window when the app starts; when off, the app starts quietly to the tray",
           "saveError": "Failed to save the setting"
+        },
+        "hardwareAcceleration": {
+          "label": "Hardware acceleration",
+          "description": "Applies to transcription, speaker diarization, and summary generation; takes effect from the next recording, diarization pass, or summary generation.",
+          "auto": "Auto",
+          "vulkan": "Vulkan (GPU)",
+          "cpu": "CPU"
         }
       },
       "storage": {
@@ -782,11 +789,6 @@
     "model": "Transcript Model",
     "selectModel": "Select model",
     "providerTranscribeCpp": "🧠 Transcribe.cpp",
-    "transcribeBackendLabel": "Compute mode",
-    "transcribeBackendAuto": "Auto",
-    "transcribeBackendVulkan": "Vulkan (GPU)",
-    "transcribeBackendCpu": "CPU",
-    "transcribeBackendDescription": "Applies to transcription, speaker diarization, and summary generation; takes effect from the next recording, diarization pass, or summary generation.",
     "diarization": {
       "title": "Speaker diarization",
       "description": "Install this model to label who said what. It works with every transcription provider above."

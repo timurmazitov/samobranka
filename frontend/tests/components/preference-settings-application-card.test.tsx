@@ -20,6 +20,7 @@ import ru from '../../src/i18n/locales/ru/translation.json';
 // persist across test files in one process).
 const originalPaths = [
   '../../src/components/ui/switch',
+  '../../src/components/ui/select',
   '../../src/components/AppLanguageSelector',
   '../../src/contexts/ConfigContext',
   '../../src/lib/app-launch',
@@ -55,7 +56,20 @@ mock.module('../../src/components/AppLanguageSelector', () => ({
 }));
 
 // The notification/storage cards load through the config context; this suite
-// only needs PreferenceSettings to render past its loading gates.
+// only needs PreferenceSettings to render past its loading gates. The
+// transcript config is scripted here too: app launch settings ticket 03 moved
+// the shared «режим вычислений» control into this card, and it reads and
+// writes the mode through the same ConfigContext `transcribeBackend` path the
+// Transcription-tab control used (storage unchanged — the transcript config).
+let transcriptModelConfig: {
+  provider: 'transcribeCpp';
+  model: string;
+  apiKey: null;
+  transcribeBackend?: 'auto' | 'vulkan' | 'cpu';
+} = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
+const setTranscriptModelConfig = mock(
+  (config: typeof transcriptModelConfig) => { transcriptModelConfig = config; },
+);
 mock.module('../../src/contexts/ConfigContext', () => ({
   useConfig: () => ({
     notificationSettings: null,
@@ -63,8 +77,37 @@ mock.module('../../src/contexts/ConfigContext', () => ({
     isLoadingPreferences: false,
     loadPreferences: async () => {},
     updateNotificationSettings: async () => {},
+    transcriptModelConfig,
+    setTranscriptModelConfig,
   }),
 }));
+
+// Radix Select needs a DOM and a portal; the row only wires value and
+// callback, so a plain recorder keeps that wiring observable (the same stub
+// shape as transcript-settings-transcribecpp-section). The card has exactly
+// one Select, so the single recorded entry is the hardware-acceleration one.
+interface SelectRender {
+  value: unknown;
+  onValueChange?: (value: string) => void;
+}
+const selectRenders: SelectRender[] = [];
+mock.module('../../src/components/ui/select', () => {
+  const Container = ({ children }: any) => <div>{children}</div>;
+  const Select = ({ children, value, onValueChange }: any) => {
+    selectRenders.push({ value, onValueChange });
+    return <div>{children}</div>;
+  };
+  return {
+    Select,
+    SelectContent: Container,
+    SelectGroup: Container,
+    SelectItem: Container,
+    SelectLabel: Container,
+    SelectValue: Container,
+    SelectTrigger: Container,
+    SelectSeparator: Container,
+  };
+});
 
 // App launch settings ticket 02: the «Показывать окно при запуске» switch
 // writes through the launch bridge (like the app-language bridge, the store
@@ -144,11 +187,14 @@ beforeEach(() => {
   };
   invokeCalls.length = 0;
   switchRenders.length = 0;
+  selectRenders.length = 0;
   registered = false;
   failRegistration = false;
   storedShowWindow = true;
   failShowWindowSave = false;
   bridgeCalls.length = 0;
+  transcriptModelConfig = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
+  setTranscriptModelConfig.mockClear();
   notify.mockClear();
 });
 
@@ -296,6 +342,87 @@ test('a failed show-window write reverts the switch and toasts', async () => {
   // The switch is back at the stored (on) state — it never claims a choice
   // the store refused to keep.
   expect(showWindowSwitch().checked).toBe(true);
+});
+
+/** The card's hardware-acceleration select, from the most recent render. */
+function hardwareSelect(): SelectRender {
+  expect(selectRenders.length).toBeGreaterThan(0);
+  return selectRenders.at(-1)!;
+}
+
+const hardware = () => en.settings.general.application!.hardwareAcceleration!;
+
+test('the hardware-acceleration select renders as the card’s third row with the moved control’s texts', async () => {
+  const view = await render();
+  const text = textOf(view);
+
+  expect(text).toContain(hardware().label);
+  // The shared-mode description moved with the control (verbatim from the
+  // deleted Transcription-tab block).
+  expect(text).toContain(hardware().description);
+  expect(text).toContain(hardware().auto);
+  expect(text).toContain(hardware().vulkan);
+  expect(text).toContain(hardware().cpu);
+
+  // Third row: after the show-window row, still inside the card (before the
+  // notifications card).
+  expect(text.indexOf(en.settings.general.application!.showWindow!.label))
+    .toBeLessThan(text.indexOf(hardware().label));
+  expect(text.indexOf(hardware().label)).toBeLessThan(
+    text.indexOf(en.settings.general.notifications.title),
+  );
+});
+
+test('the hardware-acceleration select shows the mode from the config context', async () => {
+  // Absent means 'auto' — the same defaulting the old control used.
+  transcriptModelConfig = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
+  await render();
+  await act(async () => {});
+  expect(hardwareSelect().value).toBe('auto');
+
+  transcriptModelConfig = {
+    provider: 'transcribeCpp', model: 'some-model', apiKey: null, transcribeBackend: 'vulkan',
+  };
+  await render();
+  await act(async () => {});
+  expect(hardwareSelect().value).toBe('vulkan');
+});
+
+test('changing the mode in the card updates it the way the old control did', async () => {
+  transcriptModelConfig = { provider: 'transcribeCpp', model: 'some-model', apiKey: null };
+  await render();
+  await act(async () => {});
+  invokeCalls.length = 0;
+
+  await act(async () => { hardwareSelect().onValueChange?.('vulkan'); });
+
+  // Same state update as the old Transcription-tab control: the current
+  // config gains the mode.
+  expect(transcriptModelConfig.transcribeBackend).toBe('vulkan');
+  // Same persistence path: the transcript-config save command, with the
+  // provider/model pair and the mode — storage does not change on this
+  // ticket (moving the storage is ticket 04).
+  const saveCall = invokeCalls.find(c => c.command === 'api_save_transcript_config');
+  expect(saveCall).toBeDefined();
+  expect(saveCall!.args).toEqual({
+    provider: 'transcribeCpp',
+    model: 'some-model',
+    apiKey: null,
+    transcribeBackend: 'vulkan',
+  });
+});
+
+test('the hardware-acceleration strings render in Russian from the ru catalog', async () => {
+  const { default: i18n } = await import('../../src/i18n');
+  await act(async () => { await i18n.changeLanguage('ru'); });
+  try {
+    const text = textOf(await render());
+    expect(text).toContain(ru.settings.general.application!.hardwareAcceleration!.label);
+    expect(text).toContain(ru.settings.general.application!.hardwareAcceleration!.description);
+    expect(text).toContain(ru.settings.general.application!.hardwareAcceleration!.auto);
+  } finally {
+    await act(async () => { await i18n.changeLanguage('en'); });
+  }
 });
 
 test('the autostart strings render in Russian from the ru catalog', async () => {

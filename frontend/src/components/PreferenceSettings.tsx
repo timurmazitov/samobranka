@@ -3,6 +3,13 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Switch } from "./ui/switch"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select"
 import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import { toast } from "sonner"
@@ -17,7 +24,9 @@ export function PreferenceSettings() {
     storageLocations,
     isLoadingPreferences,
     loadPreferences,
-    updateNotificationSettings
+    updateNotificationSettings,
+    transcriptModelConfig,
+    setTranscriptModelConfig
   } = useConfig();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
@@ -82,6 +91,27 @@ export function PreferenceSettings() {
       });
     return () => { cancelled = true; };
   }, []);
+
+  /**
+   * Persist a compute-mode («режим вычислений») change immediately, alongside
+   * the current provider/model — the same write path the Transcription-tab
+   * control used before ticket 03 moved it here. The UI title
+   * «Аппаратное ускорение» is only a label; storage and behavior stay the
+   * transcript config.
+   */
+  const handleComputeModeChange = async (transcribeBackend: 'auto' | 'vulkan' | 'cpu') => {
+    setTranscriptModelConfig({ ...transcriptModelConfig, transcribeBackend });
+    try {
+      await invoke('api_save_transcript_config', {
+        provider: transcriptModelConfig.provider,
+        model: transcriptModelConfig.model,
+        apiKey: null,
+        transcribeBackend,
+      });
+    } catch (error) {
+      console.error('Failed to save transcribe.cpp compute mode:', error);
+    }
+  };
 
   const handleShowWindowToggle = async (enabled: boolean) => {
     // Apply immediately (no Save button); on a store-write failure revert to
@@ -188,8 +218,10 @@ export function PreferenceSettings() {
       {/* Interface language */}
       <AppLanguageSelector />
 
-      {/* Application Section (app launch settings tickets 01/02): the
-          «Аппаратное ускорение» row comes in ticket 03. */}
+      {/* Application Section (app launch settings tickets 01–03). The third
+          row is the «режим вычислений» control (UI title «Аппаратное
+          ускорение») moved from the Transcription tab; it still reads and
+          writes the shared compute mode through the transcript config. */}
       <div className="bg-card rounded-lg border border-border p-6 shadow-sm">
         <h3 className="text-lg font-semibold text-foreground mb-4">{t('settings.general.application.title')}</h3>
         <div className="flex items-center justify-between">
@@ -213,6 +245,29 @@ export function PreferenceSettings() {
             checked={showWindowOnStart}
             onCheckedChange={handleShowWindowToggle}
           />
+        </div>
+        <div className="flex items-center justify-between gap-6 mt-4 pt-4 border-t border-border">
+          <div>
+            <p className="font-medium text-foreground">{t('settings.general.application.hardwareAcceleration.label')}</p>
+            <p className="text-sm text-muted-foreground">
+              {t('settings.general.application.hardwareAcceleration.description')}
+            </p>
+          </div>
+          <Select
+            value={transcriptModelConfig.transcribeBackend ?? 'auto'}
+            onValueChange={(value) => {
+              void handleComputeModeChange(value as 'auto' | 'vulkan' | 'cpu');
+            }}
+          >
+            <SelectTrigger className="w-56" data-testid="compute-mode-select">
+              <SelectValue placeholder={t('settings.general.application.hardwareAcceleration.label')} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">{t('settings.general.application.hardwareAcceleration.auto')}</SelectItem>
+              <SelectItem value="vulkan">{t('settings.general.application.hardwareAcceleration.vulkan')}</SelectItem>
+              <SelectItem value="cpu">{t('settings.general.application.hardwareAcceleration.cpu')}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
